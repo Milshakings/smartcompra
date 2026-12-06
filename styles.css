@@ -1,0 +1,59 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --accent: #059669;
+  --accent-hover: #047857;
+  --accent-soft: #ecfdf5;
+  --accent-border: #a7f3d0;
+  --accent-text: #065f46;
+  --hero-from: #0f172a;
+  --hero-to: #064e3b;
+}
+
+body {
+  font-family: 'Inter', sans-serif;
+  background-color: #f8fafc;
+  color: #0f172a;
+  -webkit-tap-highlight-color: transparent;
+  padding-bottom: 84px;
+}
+
+.btn-accent {
+  background-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn-accent:hover {
+  background-color: var(--accent-hover);
+}
+
+.badge-accent {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  border: 1px solid var(--accent-border);
+}
+
+.hero-card {
+  background: linear-gradient(135deg, var(--hero-from) 0%, #1e293b 55%, var(--hero-to) 100%);
+}
+
+.tab-active {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.tab-inactive {
+  color: #64748b;
+}
+
+.card-shadow {
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+button, select, input {
+  min-height: 40px;
+}
+
+nav button {
+  min-height: 48px;
+}
