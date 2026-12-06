@@ -18,8 +18,6 @@
       -webkit-tap-highlight-color: transparent;
       padding-bottom: 84px;
     }
-    .hide-scrollbar::-webkit-scrollbar { display: none; }
-    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .tab-active { color: #059669; font-weight: 700; }
     .tab-inactive { color: #64748b; }
     .card-shadow { box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04); }
@@ -45,9 +43,9 @@
 
       <!-- FILTRO GLOBAL DE ENTIDAD -->
       <div class="flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
-        <button onclick="setEntityFilter('ALL')" id="filter-ALL" class="px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-sm transition">Todo</button>
-        <button onclick="setEntityFilter('PERSONAL')" id="filter-PERSONAL" class="px-2.5 py-1 rounded-lg text-slate-600 transition">Personal</button>
-        <button onclick="setEntityFilter('EMPRESA')" id="filter-EMPRESA" class="px-2.5 py-1 rounded-lg text-slate-600 transition">Empresa</button>
+        <button type="button" onclick="setEntityFilter('ALL')" id="filter-ALL" class="px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-sm transition">Todo</button>
+        <button type="button" onclick="setEntityFilter('PERSONAL')" id="filter-PERSONAL" class="px-2.5 py-1 rounded-lg text-slate-600 transition">Personal</button>
+        <button type="button" onclick="setEntityFilter('EMPRESA')" id="filter-EMPRESA" class="px-2.5 py-1 rounded-lg text-slate-600 transition">Empresa</button>
       </div>
     </div>
   </header>
@@ -82,7 +80,7 @@
     <section id="view-cuentas" class="space-y-4">
       <div class="flex items-center justify-between">
         <h2 class="text-sm font-bold uppercase tracking-wider text-slate-500">Cuentas Activas</h2>
-        <button onclick="toggleModal('modal-new-account', true)" class="text-xs font-bold bg-emerald-600 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition">
+        <button type="button" onclick="toggleModal('modal-new-account', true)" class="text-xs font-bold bg-emerald-600 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition">
           + Nueva Cuenta
         </button>
       </div>
@@ -108,17 +106,16 @@
       </div>
     </section>
 
-    <!-- SECCIÓN 2: REGISTRAR (COMPRA INTELIGENTE / GASTO / INGRESO / TRANSFERENCIA) -->
+    <!-- SECCIÓN 2: REGISTRAR -->
     <section id="view-registrar" class="hidden space-y-4">
-      <!-- SELECTOR DE TIPO DE OPERACIÓN -->
       <div class="grid grid-cols-4 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 card-shadow text-xs font-bold">
-        <button onclick="setTxMode('COMPRA_DETALLADA')" id="mode-COMPRA_DETALLADA" class="py-2 px-1 rounded-xl bg-emerald-600 text-white text-center transition">🛒 Compra Ítems</button>
-        <button onclick="setTxMode('GASTO_RAPIDO')" id="mode-GASTO_RAPIDO" class="py-2 px-1 rounded-xl text-slate-600 text-center transition">💸 Gasto Rápido</button>
-        <button onclick="setTxMode('INGRESO')" id="mode-INGRESO" class="py-2 px-1 rounded-xl text-slate-600 text-center transition">💰 Ingreso</button>
-        <button onclick="setTxMode('TRANSFERENCIA')" id="mode-TRANSFERENCIA" class="py-2 px-1 rounded-xl text-slate-600 text-center transition">🔄 Transferir</button>
+        <button type="button" onclick="setTxMode('COMPRA_DETALLADA')" id="mode-COMPRA_DETALLADA" class="py-2 px-1 rounded-xl bg-emerald-600 text-white text-center transition">🛒 Compra Ítems</button>
+        <button type="button" onclick="setTxMode('GASTO_RAPIDO')" id="mode-GASTO_RAPIDO" class="py-2 px-1 rounded-xl text-slate-600 text-center transition">💸 Gasto Rápido</button>
+        <button type="button" onclick="setTxMode('INGRESO')" id="mode-INGRESO" class="py-2 px-1 rounded-xl text-slate-600 text-center transition">💰 Ingreso</button>
+        <button type="button" onclick="setTxMode('TRANSFERENCIA')" id="mode-TRANSFERENCIA" class="py-2 px-1 rounded-xl text-slate-600 text-center transition">🔄 Transferir</button>
       </div>
 
-      <!-- FORMULARIO A: COMPRA DETALLADA CON COMPARADOR "AQUÍ ES MEJOR" -->
+      <!-- FORMULARIO A: COMPRA DETALLADA -->
       <div id="form-COMPRA_DETALLADA" class="bg-white rounded-2xl p-4 border border-slate-200 card-shadow space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 pb-2">
           <h3 class="font-bold text-slate-800 text-sm">Registrar Compra y Comparar Precios</h3>
@@ -144,3 +141,18 @@
               <option value="Falabella">
             </datalist>
           </div>
+        </div>
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tipo de Producto</label>
+              <select id="item-mode" onchange="toggleItemFields()" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white font-semibold">
+                <option value="CONSUMO_RECURRENTE">🍎 Comida / Consumo Diario</option>
+                <option value="DESGASTE_USO">👟 Ropa / Calzado / Durable</option>
+                <option value="EVENTUAL">📦 Otro / Eventual</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nombre del Producto</label>
+              <input type="text" id="item-name" list="products-datalist" placeholder="Ej. Avena Integral" oninput="evaluateCurrentItem()" class="w-full rounded-lg border border-slate-300 px-2
