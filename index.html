@@ -8,63 +8,12 @@
   <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%23059669'/%3E%3Ctext x='50' y='68' font-size='52' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E%24%3C/text%3E%3C/svg%3E" />
   <link id="dynamic-apple-icon" rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%23059669'/%3E%3Ctext x='50' y='68' font-size='52' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E%24%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-    :root {
-      --accent: #059669;
-      --accent-hover: #047857;
-      --accent-soft: #ecfdf5;
-      --accent-border: #a7f3d0;
-      --accent-text: #065f46;
-      --hero-from: #0f172a;
-      --hero-to: #064e3b;
-    }
-    body {
-      font-family: 'Inter', sans-serif;
-      background-color: #f8fafc;
-      color: #0f172a;
-      -webkit-tap-highlight-color: transparent;
-      padding-bottom: 84px;
-    }
-    .btn-accent {
-      background-color: var(--accent);
-      color: #ffffff;
-    }
-    .btn-accent:hover {
-      background-color: var(--accent-hover);
-    }
-    .badge-accent {
-      background-color: var(--accent-soft);
-      color: var(--accent-text);
-      border: 1px solid var(--accent-border);
-    }
-    .hero-card {
-      background: linear-gradient(135deg, var(--hero-from) 0%, #1e293b 55%, var(--hero-to) 100%);
-    }
-    .tab-active {
-      color: var(--accent);
-      font-weight: 700;
-    }
-    .tab-inactive {
-      color: #64748b;
-    }
-    .card-shadow {
-      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
-    }
-    button, select, input {
-      min-height: 40px;
-    }
-    nav button {
-      min-height: 48px;
-    }
-  </style>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
 
-  <!-- CONTENEDOR MOBILE-FIRST -->
   <div class="w-full max-w-md mx-auto min-h-screen bg-slate-50">
 
-    <!-- BARRA SUPERIOR MÓVIL -->
     <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-3.5 py-2.5">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
@@ -80,7 +29,6 @@
           </div>
         </div>
 
-        <!-- FILTRO GLOBAL DE ENTIDAD -->
         <div class="flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-[11px] font-bold shrink-0">
           <button type="button" data-filter="ALL" id="filter-ALL" class="px-2 py-1 rounded-lg bg-white text-slate-900 shadow-sm">Todo</button>
           <button type="button" data-filter="PERSONAL" id="filter-PERSONAL" class="px-2 py-1 rounded-lg text-slate-600">Personal</button>
@@ -89,10 +37,8 @@
       </div>
     </header>
 
-    <!-- CONTENIDO PRINCIPAL -->
     <main class="px-3.5 pt-3.5 space-y-4">
 
-      <!-- RESUMEN FINANCIERO -->
       <section class="hero-card text-white rounded-2xl p-4 shadow-md">
         <div class="flex items-center justify-between mb-1">
           <span id="summary-scope-label" class="text-[11px] uppercase tracking-wider text-emerald-200 font-bold">Patrimonio Consolidado</span>
@@ -115,7 +61,6 @@
         </div>
       </section>
 
-      <!-- SECCIÓN 1: CUENTAS -->
       <section id="view-cuentas" class="space-y-4">
         <div class="flex items-center justify-between">
           <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Cuentas</h2>
@@ -126,7 +71,6 @@
 
         <div id="accounts-list" class="grid grid-cols-1 gap-2.5"></div>
 
-        <!-- PRESUPUESTOS -->
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Presupuestos del Mes</h3>
@@ -135,7 +79,6 @@
           <div id="budgets-list" class="space-y-2.5"></div>
         </div>
 
-        <!-- HISTORIAL -->
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-2.5">
           <div class="flex items-center justify-between">
             <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Últimos Movimientos</h3>
@@ -145,7 +88,6 @@
         </div>
       </section>
 
-      <!-- SECCIÓN 2: REGISTRAR -->
       <section id="view-registrar" class="hidden space-y-3.5">
         <div class="grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 card-shadow text-xs font-bold">
           <button type="button" data-txmode="COMPRA_DETALLADA" id="mode-COMPRA_DETALLADA" class="py-2 px-2 rounded-xl btn-accent text-center">🛒 Compra Ítems</button>
@@ -154,7 +96,6 @@
           <button type="button" data-txmode="TRANSFERENCIA" id="mode-TRANSFERENCIA" class="py-2 px-2 rounded-xl text-slate-600 text-center">🔄 Transferir</button>
         </div>
 
-        <!-- FORMULARIO COMPRA DETALLADA -->
         <div id="form-COMPRA_DETALLADA" class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3.5">
           <div class="flex items-center justify-between border-b border-slate-100 pb-2">
             <h3 class="font-bold text-slate-800 text-sm">Compra y Comparador</h3>
@@ -237,7 +178,6 @@
           </button>
         </div>
 
-        <!-- FORMULARIO GASTO RÁPIDO -->
         <div id="form-GASTO_RAPIDO" class="hidden bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3">
           <h3 class="font-bold text-slate-800 text-sm border-b border-slate-100 pb-2">Gasto Rápido</h3>
           <div>
@@ -270,7 +210,6 @@
           </button>
         </div>
 
-        <!-- FORMULARIO INGRESO -->
         <div id="form-INGRESO" class="hidden bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3">
           <h3 class="font-bold text-slate-800 text-sm border-b border-slate-100 pb-2">Registrar Ingreso</h3>
           <div>
@@ -302,7 +241,6 @@
           </button>
         </div>
 
-        <!-- FORMULARIO TRANSFERENCIA -->
         <div id="form-TRANSFERENCIA" class="hidden bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3">
           <div class="border-b border-slate-100 pb-2">
             <h3 class="font-bold text-slate-800 text-sm">Transferencia entre Cuentas</h3>
@@ -332,7 +270,6 @@
         </div>
       </section>
 
-      <!-- SECCIÓN 3: DESPENSA -->
       <section id="view-despensa" class="hidden space-y-3.5">
         <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 space-y-1.5">
           <div class="text-amber-900 font-bold text-xs">📦 Compra por Mayor (Ahorro de viajes)</div>
@@ -356,7 +293,6 @@
         </div>
       </section>
 
-      <!-- SECCIÓN 4: ROPA / USO -->
       <section id="view-ropa" class="hidden space-y-3.5">
         <div class="bg-white border border-slate-200 rounded-2xl p-3 text-xs text-slate-700">
           <strong>Por Uso / Desgaste:</strong> Solo te avisa cuando marcas un artículo para reemplazo y calcula su <strong>Costo por Uso</strong>.
@@ -367,9 +303,7 @@
         </div>
       </section>
 
-      <!-- SECCIÓN 5: CLOUD / TEMA / ÍCONO / CSV -->
       <section id="view-cloud" class="hidden space-y-3.5">
-        <!-- COLOR DE INTERFAZ -->
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-2.5">
           <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">🎨 Color de la Interfaz</h3>
           <p class="text-xs text-slate-500">Elige el color principal de botones, barra superior y pestañas activas.</p>
@@ -397,7 +331,6 @@
           </div>
         </div>
 
-        <!-- ÍCONO DE LA APP -->
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-2.5">
           <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">🖼️ Ícono de la App</h3>
           <input type="file" id="icon-upload-input" accept="image/*" class="w-full text-xs text-slate-600 file:mr-2 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-800" />
@@ -409,14 +342,12 @@
           </div>
         </div>
 
-        <!-- IMPORTADOR CSV WALLET -->
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-2.5">
           <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">📥 Importar CSV de Wallet</h3>
           <input type="file" id="wallet-csv-input" accept=".csv" class="w-full text-xs text-slate-600 file:mr-2 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-800 file:text-white" />
           <div id="csv-import-feedback" class="text-xs font-semibold text-emerald-700"></div>
         </div>
 
-        <!-- FIREBASE -->
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-2.5">
           <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">☁️ Base de Datos Firebase</h3>
           <textarea id="firebase-config-input" rows="4" placeholder='{"apiKey": "...", "authDomain": "...", "projectId": "..."}' class="w-full rounded-xl border border-slate-300 p-2.5 text-xs font-mono"></textarea>
@@ -433,7 +364,6 @@
 
     </main>
 
-    <!-- BARRA DE NAVEGACIÓN INFERIOR -->
     <nav class="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200">
       <div class="w-full max-w-md mx-auto grid grid-cols-5 text-center text-[10px] py-1">
         <button type="button" data-tab="cuentas" id="nav-cuentas" class="tab-active flex flex-col items-center justify-center gap-0.5">
@@ -461,7 +391,6 @@
 
   </div>
 
-  <!-- MODAL NUEVA CUENTA -->
   <div id="modal-new-account" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl w-full max-w-sm p-4 space-y-3.5 shadow-xl">
       <div class="flex justify-between items-center border-b border-slate-100 pb-2">
@@ -493,533 +422,15 @@
     </div>
   </div>
 
+  <script src="./js/store.js"></script>
+  <script src="./js/finance.js"></script>
+  <script src="./js/inventory.js"></script>
+  <script src="./js/ui.js"></script>
   <script>
-    (function() {
-      const THEMES = {
-        emerald: { accent: '#059669', hover: '#047857', soft: '#ecfdf5', border: '#a7f3d0', text: '#065f46', heroFrom: '#0f172a', heroTo: '#064e3b' },
-        ocean:   { accent: '#0284c7', hover: '#0369a1', soft: '#f0f9ff', border: '#bae6fd', text: '#075985', heroFrom: '#0f172a', heroTo: '#0c4a6e' },
-        indigo:  { accent: '#4f46e5', hover: '#4338ca', soft: '#eef2ff', border: '#c7d2fe', text: '#3730a3', heroFrom: '#0f172a', heroTo: '#312e81' },
-        amber:   { accent: '#d97706', hover: '#b45309', soft: '#fffbeb', border: '#fde68a', text: '#92400e', heroFrom: '#1c1917', heroTo: '#78350f' },
-        slate:   { accent: '#1e293b', hover: '#0f172a', soft: '#f1f5f9', border: '#cbd5e1', text: '#0f172a', heroFrom: '#090d16', heroTo: '#334155' }
-      };
-
-      const DEFAULT_STATE = {
-        entityFilter: 'ALL',
-        themeKey: 'emerald',
-        customIcon: null,
-        accounts: [
-          { id: 'acc_1', name: 'Cuenta Corriente Personal', entity: 'PERSONAL', balance: 680000 },
-          { id: 'acc_2', name: 'Efectivo / Bip! Personal', entity: 'PERSONAL', balance: 45000 },
-          { id: 'acc_3', name: 'Cuenta Vista Empresa', entity: 'EMPRESA', balance: 1450000 },
-          { id: 'acc_4', name: 'Caja Chica Empresa', entity: 'EMPRESA', balance: 120000 }
-        ],
-        budgets: [
-          { category: 'Alimentación', limit: 220000, entity: 'PERSONAL' },
-          { category: 'Transporte', limit: 55000, entity: 'PERSONAL' },
-          { category: 'Operación Empresa', limit: 350000, entity: 'EMPRESA' }
-        ],
-        products: [
-          {
-            id: 'prod_1',
-            name: 'Avena Integral',
-            mode: 'CONSUMO_RECURRENTE',
-            unit: 'g',
-            netContent: 1000,
-            stockCurrent: 350,
-            stockMin: 300,
-            dailyRate: 60,
-            monthlyPurchases: 3,
-            priceHistory: [
-              { store: 'La Vega', price: 1650, unitPrice: 1.65, date: '2026-11-20' },
-              { store: 'Lider', price: 2290, unitPrice: 2.29, date: '2026-11-28' }
-            ]
-          },
-          {
-            id: 'prod_2',
-            name: 'Leche Semidescremada 1L',
-            mode: 'CONSUMO_RECURRENTE',
-            unit: 'ml',
-            netContent: 1000,
-            stockCurrent: 900,
-            stockMin: 1000,
-            dailyRate: 350,
-            monthlyPurchases: 4,
-            priceHistory: [
-              { store: 'Jumbo', price: 1090, unitPrice: 1.09, date: '2026-12-01' },
-              { store: 'Lider', price: 980, unitPrice: 0.98, date: '2026-12-03' }
-            ]
-          },
-          {
-            id: 'prod_3',
-            name: 'Zapatillas Training',
-            mode: 'DESGASTE_USO',
-            unit: 'un',
-            netContent: 1,
-            purchasePrice: 54990,
-            store: 'Decathlon',
-            purchaseDate: '2026-08-15',
-            usesCount: 48,
-            status: 'BUENO'
-          }
-        ],
-        transactions: [
-          { id: 'tx_1', type: 'INGRESO', entity: 'EMPRESA', accountId: 'acc_3', category: 'Facturación Empresa', amount: 850000, note: 'Servicios consultoría', date: '2026-12-02' },
-          { id: 'tx_2', type: 'TRANSFERENCIA', entity: 'ALL', fromAccountId: 'acc_3', toAccountId: 'acc_1', amount: 400000, note: 'Retiro sueldo mensual', date: '2026-12-03' },
-          { id: 'tx_3', type: 'GASTO', entity: 'PERSONAL', accountId: 'acc_1', category: 'Alimentación', amount: 34500, note: 'Compra Lider', date: '2026-12-04' }
-        ]
-      };
-
-      function loadState() {
-        try {
-          const raw = localStorage.getItem('smartfinanzas_state_v2');
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && Array.isArray(parsed.accounts)) return parsed;
-          }
-        } catch (_) {}
-        return JSON.parse(JSON.stringify(DEFAULT_STATE));
-      }
-
-      let state = loadState();
-      let currentCart = [];
-      let activeTab = 'cuentas';
-      let activeTxMode = 'COMPRA_DETALLADA';
-
-      const fmtCLP = (n) => '$' + Math.round(n || 0).toLocaleString('es-CL');
-
-      function applyTheme(key) {
-        const t = THEMES[key] || THEMES.emerald;
-        state.themeKey = key in THEMES ? key : 'emerald';
-        const root = document.documentElement.style;
-        root.setProperty('--accent', t.accent);
-        root.setProperty('--accent-hover', t.hover);
-        root.setProperty('--accent-soft', t.soft);
-        root.setProperty('--accent-border', t.border);
-        root.setProperty('--accent-text', t.text);
-        root.setProperty('--hero-from', t.heroFrom);
-        root.setProperty('--hero-to', t.heroTo);
-
-        const metaTheme = document.getElementById('meta-theme-color');
-        if (metaTheme) metaTheme.setAttribute('content', t.accent);
-
-        document.querySelectorAll('.theme-btn').forEach((btn) => {
-          const isSelected = btn.getAttribute('data-theme') === state.themeKey;
-          btn.className = 'theme-btn flex flex-col items-center gap-1 p-2 rounded-xl border text-[11px] font-semibold ' +
-            (isSelected ? 'border-slate-900 bg-slate-100 ring-1 ring-slate-900' : 'border-slate-200 bg-white');
-        });
-      }
-
-      function applyCustomIcon(iconData) {
-        if (!iconData) return;
-        const container = document.getElementById('app-logo-container');
-        const favicon = document.getElementById('dynamic-favicon');
-        const appleIcon = document.getElementById('dynamic-apple-icon');
-        if (!container) return;
-
-        if (iconData.type === 'IMAGE' && iconData.value) {
-          container.innerHTML = `<img src="${iconData.value}" class="w-full h-full object-cover" alt="Icono" />`;
-          if (favicon) favicon.href = iconData.value;
-          if (appleIcon) appleIcon.href = iconData.value;
-        } else if (iconData.type === 'EMOJI') {
-          const bg = iconData.bg || (THEMES[state.themeKey] || THEMES.emerald).accent;
-          container.style.backgroundColor = bg;
-          container.innerHTML = `<span class="text-xl">${iconData.value}</span>`;
-          const svg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='${encodeURIComponent(bg)}'/%3E%3Ctext x='50' y='68' font-size='54' text-anchor='middle'%3E${iconData.value}%3C/text%3E%3C/svg%3E`;
-          if (favicon) favicon.href = svg;
-          if (appleIcon) appleIcon.href = svg;
-        }
-      }
-
-      function persistState(skipCloud) {
-        try {
-          localStorage.setItem('smartfinanzas_state_v2', JSON.stringify(state));
-        } catch (_) {}
-        renderAll();
-        if (!skipCloud && typeof window.__cloudHook === 'function') {
-          try { window.__cloudHook(state); } catch (_) {}
-        }
-      }
-
-      function setEntityFilter(filter) {
-        state.entityFilter = filter;
-        ['ALL', 'PERSONAL', 'EMPRESA'].forEach((f) => {
-          const btn = document.getElementById('filter-' + f);
-          if (!btn) return;
-          btn.className = (f === filter)
-            ? 'px-2 py-1 rounded-lg bg-white text-slate-900 shadow-sm'
-            : 'px-2 py-1 rounded-lg text-slate-600';
-        });
-        renderAll();
-      }
-
-      function switchTab(tab) {
-        activeTab = tab;
-        ['cuentas', 'registrar', 'despensa', 'ropa', 'cloud'].forEach((t) => {
-          const view = document.getElementById('view-' + t);
-          const nav = document.getElementById('nav-' + t);
-          if (view) view.classList.toggle('hidden', t !== tab);
-          if (nav) nav.className = (t === tab ? 'tab-active' : 'tab-inactive') + ' flex flex-col items-center justify-center gap-0.5';
-        });
-      }
-
-      function toggleModal(id, show) {
-        const modal = document.getElementById(id);
-        if (modal) modal.classList.toggle('hidden', !show);
-      }
-
-      function setTxMode(mode) {
-        activeTxMode = mode;
-        ['COMPRA_DETALLADA', 'GASTO_RAPIDO', 'INGRESO', 'TRANSFERENCIA'].forEach((m) => {
-          const form = document.getElementById('form-' + m);
-          const btn = document.getElementById('mode-' + m);
-          if (form) form.classList.toggle('hidden', m !== mode);
-          if (btn) {
-            btn.className = (m === mode)
-              ? 'py-2 px-2 rounded-xl btn-accent text-center'
-              : 'py-2 px-2 rounded-xl text-slate-600 text-center';
-          }
-        });
-      }
-
-      function toggleItemFields() {
-        const mode = document.getElementById('item-mode').value;
-        const hideNet = mode !== 'CONSUMO_RECURRENTE';
-        document.getElementById('field-net-content').classList.toggle('hidden', hideNet);
-        document.getElementById('field-unit').classList.toggle('hidden', hideNet);
-        evaluateCurrentItem();
-      }
-
-      function evaluateCurrentItem() {
-        const advisor = document.getElementById('live-price-advisor');
-        const mode = document.getElementById('item-mode').value;
-        const name = document.getElementById('item-name').value.trim();
-        const store = document.getElementById('shop-store').value.trim();
-        const price = Number(document.getElementById('item-price').value);
-        const netContent = Number(document.getElementById('item-content').value) || 1;
-        const unit = document.getElementById('item-unit').value;
-
-        if (mode !== 'CONSUMO_RECURRENTE' || !name || !price) {
-          advisor.classList.add('hidden');
-          return;
-        }
-
-        const existing = state.products.find((p) => p.name.toLowerCase() === name.toLowerCase() && p.mode === 'CONSUMO_RECURRENTE');
-        const currentUnitPrice = price / netContent;
-        const messages = [];
-        let badgeClass = 'bg-slate-100 border-slate-300 text-slate-800';
-
-        if (existing) {
-          const stockPct = Math.round((existing.stockCurrent / existing.netContent) * 100);
-          if (stockPct > 60) {
-            messages.push(`⚠️ <strong>Stock alto:</strong> Queda ~${stockPct}% (${existing.stockCurrent}${existing.unit}).`);
-          }
-          if (existing.priceHistory && existing.priceHistory.length > 0) {
-            const best = existing.priceHistory.slice().sort((a, b) => a.unitPrice - b.unitPrice)[0];
-            const factor = unit === 'un' ? 1 : 1000;
-            const unitLabel = unit === 'un' ? 'un' : (unit === 'g' ? 'kg' : 'L');
-            if (currentUnitPrice <= best.unitPrice) {
-              badgeClass = 'bg-emerald-50 border-emerald-300 text-emerald-900';
-              messages.push(`🏆 <strong>¡Aquí es mejor!</strong> ${fmtCLP(currentUnitPrice * factor)}/${unitLabel} (mejor que ${best.store}).`);
-            } else {
-              const diffPct = Math.round(((currentUnitPrice - best.unitPrice) / best.unitPrice) * 100);
-              badgeClass = 'bg-amber-50 border-amber-300 text-amber-900';
-              messages.push(`💡 <strong>Mejor en ${best.store}:</strong> ${fmtCLP(best.unitPrice * factor)}/${unitLabel} (+${diffPct}% aquí).`);
-            }
-          }
-        } else {
-          badgeClass = 'bg-sky-50 border-sky-200 text-sky-900';
-          messages.push(`✨ <strong>Nuevo producto:</strong> Se guardará como referencia${store ? ' en ' + store : ''}.`);
-        }
-
-        advisor.className = 'rounded-xl p-2.5 text-xs border space-y-1 ' + badgeClass;
-        advisor.innerHTML = messages.join('<br/>');
-        advisor.classList.remove('hidden');
-      }
-
-      function renderCart() {
-        const list = document.getElementById('cart-items-list');
-        const total = currentCart.reduce((acc, i) => acc + i.price, 0);
-        document.getElementById('cart-count').textContent = currentCart.length;
-        document.getElementById('cart-total').textContent = fmtCLP(total);
-
-        list.innerHTML = currentCart.map((item, idx) => `
-          <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 text-xs">
-            <div>
-              <span class="font-bold text-slate-800">${item.name}</span>
-              <span class="text-slate-500 ml-1">${item.mode === 'CONSUMO_RECURRENTE' ? '(' + item.netContent + item.unit + ')' : '(Uso/Otro)'}</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <span class="font-bold text-slate-900">${fmtCLP(item.price)}</span>
-              <button type="button" data-remove-cart="${idx}" class="text-rose-600 font-bold px-1">✕</button>
-            </div>
-          </div>
-        `).join('');
-      }
-
-      function renderAll() {
-        const f = state.entityFilter;
-        const filteredAccounts = state.accounts.filter((a) => f === 'ALL' || a.entity === f);
-        const totalBal = filteredAccounts.reduce((acc, a) => acc + a.balance, 0);
-
-        document.getElementById('summary-scope-label').textContent =
-          f === 'ALL' ? 'Patrimonio Consolidado' : (f === 'PERSONAL' ? 'Patrimonio Personal' : 'Capital Empresa');
-        document.getElementById('total-balance-display').textContent = fmtCLP(totalBal);
-
-        const filteredTx = state.transactions.filter((t) => {
-          if (f === 'ALL') return true;
-          if (t.type === 'TRANSFERENCIA') {
-            const from = state.accounts.find((a) => a.id === t.fromAccountId);
-            const to = state.accounts.find((a) => a.id === t.toAccountId);
-            return (from && from.entity === f) || (to && to.entity === f);
-          }
-          return t.entity === f;
-        });
-
-        const incMonth = filteredTx.filter((t) => t.type === 'INGRESO').reduce((s, t) => s + t.amount, 0);
-        const expMonth = filteredTx.filter((t) => t.type === 'GASTO').reduce((s, t) => s + t.amount, 0);
-        document.getElementById('month-income-display').textContent = '+' + fmtCLP(incMonth);
-        document.getElementById('month-expense-display').textContent = '-' + fmtCLP(expMonth);
-        document.getElementById('month-net-display').textContent = fmtCLP(incMonth - expMonth);
-
-        document.getElementById('accounts-list').innerHTML = filteredAccounts.map((acc) => `
-          <div class="bg-white p-3 rounded-2xl border border-slate-200 card-shadow flex items-center justify-between">
-            <div>
-              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-md ${acc.entity === 'EMPRESA' ? 'bg-indigo-100 text-indigo-800' : 'badge-accent'}">
-                ${acc.entity}
-              </span>
-              <div class="font-bold text-slate-800 text-xs mt-1">${acc.name}</div>
-            </div>
-            <div class="text-right font-extrabold text-sm ${acc.balance < 0 ? 'text-rose-600' : 'text-slate-900'}">
-              ${fmtCLP(acc.balance)}
-            </div>
-          </div>
-        `).join('');
-
-        const accOptions = state.accounts.map((a) => `<option value="${a.id}">[${a.entity}] ${a.name} (${fmtCLP(a.balance)})</option>`).join('');
-        ['shop-account', 'quick-exp-account', 'inc-account', 'trf-from', 'trf-to'].forEach((selId) => {
-          const el = document.getElementById(selId);
-          if (el) el.innerHTML = accOptions;
-        });
-
-        const filteredBudgets = state.budgets.filter((b) => f === 'ALL' || b.entity === f);
-        document.getElementById('budgets-list').innerHTML = filteredBudgets.map((b) => {
-          const spent = filteredTx.filter((t) => t.type === 'GASTO' && t.category === b.category).reduce((s, t) => s + t.amount, 0);
-          const pct = Math.min(100, Math.round((spent / b.limit) * 100));
-          const barColor = pct >= 90 ? 'bg-rose-500' : (pct >= 70 ? 'bg-amber-500' : 'bg-emerald-500');
-          return `
-            <div>
-              <div class="flex justify-between text-[11px] mb-1">
-                <span class="font-bold text-slate-700">${b.category} <span class="text-[10px] text-slate-400">(${b.entity})</span></span>
-                <span class="font-semibold text-slate-600">${fmtCLP(spent)} / ${fmtCLP(b.limit)}</span>
-              </div>
-              <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div class="${barColor} h-full rounded-full" style="width: ${pct}%"></div>
-              </div>
-            </div>
-          `;
-        }).join('');
-
-        document.getElementById('tx-count-badge').textContent = filteredTx.length;
-        document.getElementById('transactions-list').innerHTML = filteredTx.slice(0, 15).map((t) => {
-          const isTrf = t.type === 'TRANSFERENCIA';
-          const isInc = t.type === 'INGRESO';
-          const color = isTrf ? 'text-indigo-600' : (isInc ? 'text-emerald-600' : 'text-rose-600');
-          const sign = isTrf ? '🔄 ' : (isInc ? '+' : '-');
-          return `
-            <div class="py-2 flex items-center justify-between text-xs gap-2">
-              <div class="min-w-0">
-                <div class="font-bold text-slate-800 truncate">${t.note}</div>
-                <div class="text-[10px] text-slate-400">${t.date} · ${isTrf ? 'Transferencia' : t.category}</div>
-              </div>
-              <div class="font-extrabold text-xs shrink-0 ${color}">${sign}${fmtCLP(t.amount)}</div>
-            </div>
-          `;
-        }).join('');
-
-        const recurrents = state.products.filter((p) => p.mode === 'CONSUMO_RECURRENTE');
-        document.getElementById('products-datalist').innerHTML = state.products.map((p) => `<option value="${p.name}">`).join('');
-
-        const bulkCandidates = recurrents.filter((p) => (p.monthlyPurchases || 0) >= 3);
-        document.getElementById('bulk-suggestions-list').innerHTML = bulkCandidates.length
-          ? bulkCandidates.map((p) => `<div>• <strong>${p.name}</strong> (~${p.monthlyPurchases}x/mes): conviene formato mayorista para ahorrar viajes.</div>`).join('')
-          : '<div>Registra más compras recurrentes para sugerir compras por mayor.</div>';
-
-        const lowStock = recurrents.filter((p) => p.stockCurrent <= p.stockMin);
-        const replaceWear = state.products.filter((p) => p.mode === 'DESGASTE_USO' && p.status === 'REEMPLAZAR');
-        const smartItems = [
-          ...lowStock.map((p) => {
-            const best = (p.priceHistory || []).slice().sort((a, b) => a.unitPrice - b.unitPrice)[0];
-            return { name: p.name, reason: `Queda ${p.stockCurrent}${p.unit}`, bestStore: best ? `Mejor: ${best.store}` : 'Sin historial' };
-          }),
-          ...replaceWear.map((p) => ({ name: p.name, reason: `Reemplazo (${p.usesCount} usos)`, bestStore: `Antes: ${p.store}` }))
-        ];
-
-        document.getElementById('smart-list-badge').textContent = `${smartItems.length} ítems`;
-        document.getElementById('smart-shopping-list').innerHTML = smartItems.length
-          ? smartItems.map((i) => `
-              <div class="flex items-center justify-between bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs gap-2">
-                <div>
-                  <div class="font-bold text-slate-800">${i.name}</div>
-                  <div class="text-[10px] text-slate-500">${i.reason}</div>
-                </div>
-                <span class="badge-accent font-bold px-2 py-1 rounded-lg text-[10px] shrink-0">🏆 ${i.bestStore}</span>
-              </div>
-            `).join('')
-          : '<div class="text-xs text-slate-400">Todo abastecido.</div>';
-
-        document.getElementById('pantry-stock-list').innerHTML = recurrents.map((p) => {
-          const pct = Math.min(100, Math.round((p.stockCurrent / p.netContent) * 100));
-          const daysLeft = p.dailyRate ? Math.floor(p.stockCurrent / p.dailyRate) : '?';
-          const barColor = pct <= 25 ? 'bg-rose-500' : (pct <= 50 ? 'bg-amber-500' : 'bg-emerald-500');
-          return `
-            <div class="border border-slate-100 rounded-xl p-2.5 bg-slate-50/60 space-y-2">
-              <div class="flex justify-between items-center text-xs gap-2">
-                <div class="min-w-0">
-                  <span class="font-bold text-slate-800">${p.name}</span>
-                  <span class="text-[11px] text-slate-500 block">${p.stockCurrent}/${p.netContent}${p.unit} · ~${daysLeft} días</span>
-                </div>
-                <button type="button" data-sim-prod="${p.id}" class="bg-white border border-slate-300 px-2.5 py-1 rounded-lg font-bold text-[11px] shrink-0">
-                  -1 día
-                </button>
-              </div>
-              <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                <div class="${barColor} h-full rounded-full" style="width: ${pct}%"></div>
-              </div>
-            </div>
-          `;
-        }).join('');
-
-        const wearables = state.products.filter((p) => p.mode === 'DESGASTE_USO');
-        document.getElementById('wearables-list').innerHTML = wearables.length
-          ? wearables.map((w) => {
-              const cpw = Math.round((w.purchasePrice || 0) / Math.max(1, w.usesCount || 1));
-              const isRep = w.status === 'REEMPLAZAR';
-              return `
-                <div class="border border-slate-200 rounded-xl p-3 space-y-2">
-                  <div class="flex justify-between items-start gap-2">
-                    <div>
-                      <div class="font-bold text-xs text-slate-800">${w.name}</div>
-                      <div class="text-[10px] text-slate-500">${w.store} (${fmtCLP(w.purchasePrice)}) · ${w.usesCount} usos</div>
-                    </div>
-                    <span class="text-[11px] font-extrabold px-2 py-1 rounded-lg shrink-0 ${isRep ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800'}">
-                      ${fmtCLP(cpw)}/uso
-                    </span>
-                  </div>
-                  <div class="flex gap-2">
-                    <button type="button" data-wear-use="${w.id}" class="flex-1 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-bold">
-                      +1 Uso
-                    </button>
-                    <button type="button" data-wear-rep="${w.id}" class="py-1.5 px-3 rounded-lg text-xs font-bold border ${isRep ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-700 border-slate-300'}">
-                      ${isRep ? 'En Lista' : 'Reemplazar'}
-                    </button>
-                  </div>
-                </div>
-              `;
-            }).join('')
-          : '<div class="text-xs text-slate-400">Sin artículos por uso registrados.</div>';
-      }
-
-      // EVENTOS DIRECTOS (NO DEPENDE DE INLINE ONCLICK)
-      function bindEvents() {
-        document.querySelectorAll('[data-filter]').forEach((btn) => {
-          btn.addEventListener('click', () => setEntityFilter(btn.getAttribute('data-filter')));
-        });
-        document.querySelectorAll('[data-tab]').forEach((btn) => {
-          btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
-        });
-        document.querySelectorAll('[data-txmode]').forEach((btn) => {
-          btn.addEventListener('click', () => setTxMode(btn.getAttribute('data-txmode')));
-        });
-
-        document.getElementById('btn-open-new-account').addEventListener('click', () => toggleModal('modal-new-account', true));
-        document.getElementById('btn-close-new-account').addEventListener('click', () => toggleModal('modal-new-account', false));
-        document.getElementById('btn-save-new-account').addEventListener('click', () => {
-          const name = document.getElementById('new-acc-name').value.trim();
-          const entity = document.getElementById('new-acc-entity').value;
-          const balance = Number(document.getElementById('new-acc-balance').value) || 0;
-          if (!name) return alert('Ingresa un nombre para la cuenta');
-          state.accounts.push({ id: 'acc_' + Date.now(), name, entity, balance });
-          document.getElementById('new-acc-name').value = '';
-          toggleModal('modal-new-account', false);
-          persistState();
-        });
-
-        ['shop-store', 'item-name', 'item-price', 'item-content'].forEach((id) => {
-          document.getElementById(id).addEventListener('input', evaluateCurrentItem);
-        });
-        document.getElementById('item-unit').addEventListener('change', evaluateCurrentItem);
-        document.getElementById('item-mode').addEventListener('change', toggleItemFields);
-
-        document.getElementById('btn-add-cart-item').addEventListener('click', () => {
-          const mode = document.getElementById('item-mode').value;
-          const name = document.getElementById('item-name').value.trim();
-          const price = Number(document.getElementById('item-price').value);
-          const netContent = mode === 'CONSUMO_RECURRENTE' ? (Number(document.getElementById('item-content').value) || 1000) : 1;
-          const unit = mode === 'CONSUMO_RECURRENTE' ? document.getElementById('item-unit').value : 'un';
-          if (!name || price <= 0) return alert('Ingresa nombre y precio válido');
-          currentCart.push({ mode, name, price, netContent, unit });
-          document.getElementById('item-name').value = '';
-          document.getElementById('item-price').value = '';
-          document.getElementById('live-price-advisor').classList.add('hidden');
-          renderCart();
-        });
-
-        document.getElementById('cart-items-list').addEventListener('click', (e) => {
-          const btn = e.target.closest('[data-remove-cart]');
-          if (!btn) return;
-          currentCart.splice(Number(btn.getAttribute('data-remove-cart')), 1);
-          renderCart();
-        });
-
-        document.getElementById('btn-save-purchase').addEventListener('click', () => {
-          if (currentCart.length === 0) return alert('Agrega al menos un ítem');
-          const accountId = document.getElementById('shop-account').value;
-          const store = document.getElementById('shop-store').value.trim() || 'Comercio';
-          const acc = state.accounts.find((a) => a.id === accountId);
-          if (!acc) return;
-          const totalAmount = currentCart.reduce((s, i) => s + i.price, 0);
-          const today = new Date().toISOString().split('T')[0];
-          acc.balance -= totalAmount;
-
-          currentCart.forEach((item) => {
-            if (item.mode === 'CONSUMO_RECURRENTE') {
-              let prod = state.products.find((p) => p.name.toLowerCase() === item.name.toLowerCase() && p.mode === 'CONSUMO_RECURRENTE');
-              const unitPrice = item.price / item.netContent;
-              if (prod) {
-                prod.stockCurrent += item.netContent;
-                prod.monthlyPurchases = (prod.monthlyPurchases || 1) + 1;
-                prod.priceHistory.push({ store, price: item.price, unitPrice, date: today });
-              } else {
-                state.products.push({
-                  id: 'prod_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                  name: item.name,
-                  mode: 'CONSUMO_RECURRENTE',
-                  unit: item.unit,
-                  netContent: item.netContent,
-                  stockCurrent: item.netContent,
-                  stockMin: Math.round(item.netContent * 0.25),
-                  dailyRate: Math.max(10, Math.round(item.netContent / 15)),
-                  monthlyPurchases: 1,
-                  priceHistory: [{ store, price: item.price, unitPrice, date: today }]
-                });
-              }
-            } else if (item.mode === 'DESGASTE_USO') {
-              state.products.push({
-                id: 'prod_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                name: item.name,
-                mode: 'DESGASTE_USO',
-                unit: 'un',
-                netContent: 1,
-                purchasePrice: item.price,
-                store,
-                purchaseDate: today,
-                usesCount: 1,
-                status: 'NUEVO'
-              });
-            }
-          });
-
-          const hasClothing = currentCart.some((i) => i.mode === 'DESGASTE_USO');
-          state.transactions.unshift({
-            id: 'tx_' + Date.now(),
-            type: 'GA
+    if (window.AppModules && window.AppModules.ui) {
+      window.AppModules.ui.init();
+    }
+  </script>
+  <script type="module" src="./js/firebase-sync.js"></script>
+</body>
+</html>
