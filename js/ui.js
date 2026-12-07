@@ -57,6 +57,7 @@
   let activeTxMode = 'COMPRA_DETALLADA';
   let editingAccountId = null;
   let editingProductId = null;
+  let editingTxId = null;
   let calYear = now.getFullYear();
   let calMonth = now.getMonth();
   let selectedDate = calendarMod ? calendarMod.getTodayISO() : now.toISOString().split('T')[0];
@@ -93,19 +94,47 @@
     Object.entries(vars).forEach(([k, v]) => {
       document.documentElement.style.setProperty(k, v);
     });
+
+    const header = document.querySelector('header');
+    if (header) {
+      header.style.background = `linear-gradient(135deg, ${vars['--hero-from']} 0%, ${vars['--hero-to']} 100%)`;
+      header.style.borderColor = vars['--accent'];
+    }
+
+    document.querySelectorAll('.btn-accent').forEach((el) => {
+      el.style.backgroundColor = vars['--accent'];
+      el.style.borderColor = vars['--accent-hover'];
+      el.style.color = '#ffffff';
+    });
+
     try {
       localStorage.setItem(THEME_STORAGE_KEY, themeName);
     } catch (_) {}
   }
 
+  function getBrandIconTarget() {
+    if ($('app-brand-icon')) return $('app-brand-icon');
+    const header = document.querySelector('header');
+    if (!header) return null;
+    const candidates = header.querySelectorAll('span, div, button');
+    for (const el of candidates) {
+      if (el.children.length === 0 && el.textContent && el.textContent.trim().length <= 4) {
+        if (/[\u{1F300}-\u{1FAFF}💰🏦💳📊📈]/u.test(el.textContent.trim())) {
+          return el;
+        }
+      }
+    }
+    return null;
+  }
+
   function applyBrandIcon(iconData) {
-    const box = $('app-brand-icon');
+    const box = getBrandIconTarget();
     if (!box || !iconData) return;
     if (
       typeof iconData === 'string' &&
       (iconData.startsWith('data:image') || iconData.startsWith('http') || iconData.startsWith('./'))
     ) {
-      box.innerHTML = `<img src="${iconData}" alt="Logo" class="w-full h-full object-cover" />`;
+      box.innerHTML = `<img src="${iconData}" alt="Logo" class="w-full h-full object-cover rounded-lg" />`;
     } else {
       box.textContent = iconData;
     }
@@ -117,7 +146,7 @@
   function restoreAppearance() {
     try {
       const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
-      if (savedTheme && THEMES[savedTheme]) applyTheme(savedTheme);
+      applyTheme(THEMES[savedTheme] ? savedTheme : 'emerald');
       const savedIcon = localStorage.getItem(ICON_STORAGE_KEY);
       if (savedIcon) applyBrandIcon(savedIcon);
     } catch (_) {}
@@ -339,6 +368,78 @@
     }
   }
 
+  function revertTxBalance(st, tx) {
+    const accounts = st.accounts || [];
+    const amt = Number(tx.amount || 0);
+    if (tx.type === 'GASTO') {
+      const acc = accounts.find((a) => String(a.id) === String(tx.accountId));
+      if (acc) acc.balance = Number(acc.balance || 0) + amt;
+    } else if (tx.type === 'INGRESO') {
+      const acc = accounts.find((a) => String(a.id) === String(tx.accountId));
+      if (acc) acc.balance = Number(acc.balance || 0) - amt;
+    } else if (tx.type === 'TRANSFERENCIA') {
+      const fromAcc = accounts.find((a) => String(a.id) === String(tx.fromAccountId));
+      const toAcc = accounts.find((a) => String(a.id) === String(tx.toAccountId));
+      if (fromAcc) fromAcc.balance = Number(fromAcc.balance || 0) + amt;
+      if (toAcc) toAcc.balance = Number(toAcc.balance || 0) - amt;
+    }
+  }
+
+  function applyTxBalance(st, tx) {
+    const accounts = st.accounts || [];
+    const amt = Number(tx.amount || 0);
+    if (tx.type === 'GASTO') {
+      const acc = accounts.find((a) => String(a.id) === String(tx.accountId));
+      if (acc) acc.balance = Number(acc.balance || 0) - amt;
+    } else if (tx.type === 'INGRESO') {
+      const acc = accounts.find((a) => String(a.id) === String(tx.accountId));
+      if (acc) acc.balance = Number(acc.balance || 0) + amt;
+    } else if (tx.type === 'TRANSFERENCIA') {
+      const fromAcc = accounts.find((a) => String(a.id) === String(tx.fromAccountId));
+      const toAcc = accounts.find((a) => String(a.id) === String(tx.toAccountId));
+      if (fromAcc) fromAcc.balance = Number(fromAcc.balance || 0) - amt;
+      if (toAcc) toAcc.balance = Number(toAcc.balance || 0) + amt;
+    }
+  }
+
+  function deleteTransactionById(txId) {
+    if (!store) return;
+    const st = store.getState();
+    const idx = (st.transactions || []).findIndex((t) => String(t.id) === String(txId));
+    if (idx === -1) return;
+    const [removed] = st.transactions.splice(idx, 1);
+    revertTxBalance(st, removed);
+    store.commit();
+    renderAll();
+    showNotice('Movimiento eliminado.');
+  }
+
+  function openEditTransactionModal(txId) {
+    if (!store) return;
+    const tx = (store.getState().transactions || []).find((t) => String(t.id) === String(txId));
+    if (!tx) return;
+    editingTxId = txId;
+
+    if ($('edit-tx-note')) $('edit-tx-note').value = tx.note || '';
+    if ($('edit-tx-amount')) $('edit-tx-amount').value = tx.amount || 0;
+    if ($('edit-tx-category')) $('edit-tx-category').value = tx.category || 'Alimentación';
+    if ($('edit-tx-date')) $('edit-tx-date').value = tx.date || selectedDate;
+    if ($('edit-tx-remove-receipt')) $('edit-tx-remove-receipt').checked = false;
+
+    const prevBox = $('edit-tx-receipt-preview');
+    if (prevBox) {
+      if (tx.receipt && tx.receipt.dataUrl) {
+        prevBox.innerHTML = `<img src="${tx.receipt.dataUrl}" alt="Boleta" class="w-full max-h-36 object-contain rounded-lg border border-slate-200 bg-slate-50" /><div class="text-[11px] text-slate-500 mt-1">${tx.receipt.name || 'Boleta'}</div>`;
+      } else if (tx.receipt) {
+        prevBox.innerHTML = `<div class="text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-200">Adjunto actual: <strong>${tx.receipt.name || 'Boleta'}</strong></div>`;
+      } else {
+        prevBox.innerHTML = `<div class="text-[11px] text-slate-400">Sin boleta adjunta.</div>`;
+      }
+    }
+
+    toggleModal('modal-edit-tx', true);
+  }
+
   function ensureQuantityAndDateInRegister() {
     const purchaseForm = $('form-COMPRA_DETALLADA');
     if (purchaseForm && !$('shop-date')) {
@@ -539,6 +640,43 @@
         </div>
       </div>
 
+      <div id="modal-edit-tx" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl w-full max-w-sm p-4 space-y-3 shadow-xl">
+          <div class="flex justify-between items-center border-b border-slate-100 pb-2">
+            <h3 class="font-bold text-slate-800 text-sm">Editar Movimiento / Boleta</h3>
+            <button type="button" id="btn-close-edit-tx" class="text-slate-400 hover:text-slate-700 font-bold px-2">✕</button>
+          </div>
+          <div class="space-y-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Detalle / Local</label>
+              <input type="text" id="edit-tx-note" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Monto ($)</label>
+                <input type="number" id="edit-tx-amount" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha</label>
+                <input type="date" id="edit-tx-date" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Categoría</label>
+              <input type="text" id="edit-tx-category" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+            </div>
+            <div id="edit-tx-receipt-preview"></div>
+            <label class="flex items-center gap-2 text-xs text-rose-600 font-semibold">
+              <input type="checkbox" id="edit-tx-remove-receipt" class="rounded border-slate-300" />
+              <span>Quitar boleta adjunta</span>
+            </label>
+            <button type="button" id="btn-save-edit-tx" class="w-full py-2.5 btn-accent rounded-xl text-xs font-bold">
+              Guardar Cambios
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div id="modal-receipt-preview" class="hidden fixed inset-0 z-50 bg-slate-900/75 flex items-center justify-center p-4">
         <div class="bg-white rounded-2xl w-full max-w-sm p-4 space-y-3 shadow-xl">
           <div class="flex justify-between items-center border-b border-slate-100 pb-2">
@@ -730,6 +868,8 @@
             : 'py-2 px-2 rounded-xl text-slate-600 text-center';
       }
     });
+    const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+    if (savedTheme && THEMES[savedTheme]) applyTheme(savedTheme);
     savePurchaseDraft();
   }
 
@@ -1041,21 +1181,25 @@
     if ($('tx-count-badge')) $('tx-count-badge').textContent = filteredTx.length;
     if ($('transactions-list')) {
       $('transactions-list').innerHTML = filteredTx
-        .slice(0, 15)
+        .slice(0, 20)
         .map((t) => {
           const isTrf = t.type === 'TRANSFERENCIA';
           const isInc = t.type === 'INGRESO';
           const color = isTrf ? 'text-indigo-600' : isInc ? 'text-emerald-600' : 'text-rose-600';
           const sign = isTrf ? '🔄 ' : isInc ? '+' : '-';
           const receiptBtn = t.receipt
-            ? `<button type="button" data-view-receipt="${t.id}" class="mt-1 inline-flex items-center gap-1 text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">🧾 Ver Boleta</button>`
+            ? `<button type="button" data-view-receipt="${t.id}" class="inline-flex items-center gap-1 text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">🧾 Boleta</button>`
             : '';
           return `
           <div class="py-2 flex items-center justify-between text-xs gap-2">
             <div class="min-w-0">
               <div class="font-bold text-slate-800 truncate">${t.note}</div>
               <div class="text-[10px] text-slate-400">${t.date} · ${isTrf ? 'Transferencia' : t.category}</div>
-              ${receiptBtn}
+              <div class="flex items-center gap-1.5 mt-1">
+                ${receiptBtn}
+                <button type="button" data-edit-tx="${t.id}" class="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">✎ Editar</button>
+                <button type="button" data-del-tx="${t.id}" class="text-[10px] font-bold bg-rose-50 text-rose-600 px-2 py-0.5 rounded-md">🗑 Borrar</button>
+              </div>
             </div>
             <div class="font-extrabold text-xs shrink-0 ${color}">${sign}${fmtCLP(t.amount)}</div>
           </div>
@@ -1315,10 +1459,52 @@
 
     on('transactions-list', 'click', (e) => {
       const recBtn = e.target.closest('[data-view-receipt]');
-      if (recBtn) openReceiptPreview(recBtn.getAttribute('data-view-receipt'));
+      if (recBtn) return openReceiptPreview(recBtn.getAttribute('data-view-receipt'));
+
+      const editTxBtn = e.target.closest('[data-edit-tx]');
+      if (editTxBtn) return openEditTransactionModal(editTxBtn.getAttribute('data-edit-tx'));
+
+      const delTxBtn = e.target.closest('[data-del-tx]');
+      if (delTxBtn) return deleteTransactionById(delTxBtn.getAttribute('data-del-tx'));
     });
 
     on('btn-close-receipt-preview', 'click', () => toggleModal('modal-receipt-preview', false));
+
+    on('btn-close-edit-tx', 'click', () => {
+      editingTxId = null;
+      toggleModal('modal-edit-tx', false);
+    });
+
+    on('btn-save-edit-tx', 'click', () => {
+      if (!editingTxId || !store) return;
+      const st = store.getState();
+      const tx = (st.transactions || []).find((t) => String(t.id) === String(editingTxId));
+      if (!tx) return;
+
+      const newNote = ($('edit-tx-note')?.value || '').trim();
+      const newAmount = Number($('edit-tx-amount')?.value || 0);
+      const newCat = ($('edit-tx-category')?.value || tx.category || 'Alimentación').trim();
+      const newDate = $('edit-tx-date')?.value || tx.date;
+      const removeReceipt = Boolean($('edit-tx-remove-receipt')?.checked);
+
+      if (!newNote) return showNotice('Ingresa un detalle.', true);
+      if (!newAmount || newAmount <= 0) return showNotice('Ingresa un monto válido.', true);
+
+      revertTxBalance(st, tx);
+      tx.note = newNote;
+      tx.amount = newAmount;
+      tx.category = newCat;
+      tx.date = newDate;
+      if (removeReceipt) tx.receipt = null;
+      applyTxBalance(st, tx);
+
+      st.transactions.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+      store.commit();
+      editingTxId = null;
+      toggleModal('modal-edit-tx', false);
+      renderAll();
+      showNotice('Movimiento actualizado.');
+    });
 
     on('btn-close-edit-account', 'click', () => {
       editingAccountId = null;
