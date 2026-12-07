@@ -93,18 +93,25 @@
     Object.entries(vars).forEach(([k, v]) => {
       document.documentElement.style.setProperty(k, v);
     });
-    try { localStorage.setItem(THEME_STORAGE_KEY, themeName); } catch (_) {}
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, themeName);
+    } catch (_) {}
   }
 
   function applyBrandIcon(iconData) {
     const box = $('app-brand-icon');
     if (!box || !iconData) return;
-    if (typeof iconData === 'string' && (iconData.startsWith('data:image') || iconData.startsWith('http') || iconData.startsWith('./'))) {
+    if (
+      typeof iconData === 'string' &&
+      (iconData.startsWith('data:image') || iconData.startsWith('http') || iconData.startsWith('./'))
+    ) {
       box.innerHTML = `<img src="${iconData}" alt="Logo" class="w-full h-full object-cover" />`;
     } else {
       box.textContent = iconData;
     }
-    try { localStorage.setItem(ICON_STORAGE_KEY, iconData); } catch (_) {}
+    try {
+      localStorage.setItem(ICON_STORAGE_KEY, iconData);
+    } catch (_) {}
   }
 
   function restoreAppearance() {
@@ -131,8 +138,8 @@
         itemName: $('item-name')?.value || '',
         itemQty: $('item-qty')?.value || '1',
         itemPrice: $('item-price')?.value || '',
-        itemContent: $('item-content')?.value || '1000',
-        itemUnit: $('item-unit')?.value || 'g',
+        itemContent: $('item-content')?.value || '1',
+        itemUnit: $('item-unit')?.value || 'un',
         cart: currentCart,
         geo: currentGeo,
         receipt: currentReceipt
@@ -157,7 +164,9 @@
     }
     if ($('receipt-file-status')) $('receipt-file-status').textContent = '';
     if ($('live-price-advisor')) $('live-price-advisor').classList.add('hidden');
-    try { localStorage.removeItem(PURCHASE_DRAFT_KEY); } catch (_) {}
+    try {
+      localStorage.removeItem(PURCHASE_DRAFT_KEY);
+    } catch (_) {}
     renderCart();
   }
 
@@ -201,6 +210,60 @@
       if (d.activeTab) activeTab = d.activeTab;
       if (d.activeTxMode) activeTxMode = d.activeTxMode;
     } catch (_) {}
+  }
+
+  function syncItemToPantry(st, item, meta) {
+    if (!st || !item || item.mode === 'DESGASTE_USO') return;
+    st.products = Array.isArray(st.products) ? st.products : [];
+    const cleanName = String(item.name || '').trim();
+    if (!cleanName) return;
+
+    const qty = Math.max(1, Number(item.quantity || 1));
+    const netContent = Math.max(0.1, Number(item.netContent || 1));
+    const addedStock = qty * netContent;
+    const unit = item.unit || 'un';
+    const price = Math.max(0, Number(item.price || 0));
+    const storeName = meta?.storeName || item.storeName || 'Compra';
+    const txDate = meta?.date || new Date().toISOString().split('T')[0];
+
+    let prod = st.products.find(
+      (p) => p.mode === 'CONSUMO_RECURRENTE' && String(p.name || '').toLowerCase() === cleanName.toLowerCase()
+    );
+
+    if (prod) {
+      prod.stockCurrent = Number(prod.stockCurrent || 0) + addedStock;
+      prod.netContent = Math.max(Number(prod.netContent || 0), addedStock, netContent);
+      prod.unit = unit;
+      prod.monthlyPurchases = Number(prod.monthlyPurchases || 0) + 1;
+      prod.priceHistory = Array.isArray(prod.priceHistory) ? prod.priceHistory : [];
+      prod.priceHistory.unshift({
+        date: txDate,
+        store: storeName,
+        price,
+        unitPrice: addedStock > 0 ? price / addedStock : price
+      });
+    } else {
+      st.products.unshift({
+        id: 'prod_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        name: cleanName,
+        mode: 'CONSUMO_RECURRENTE',
+        stockCurrent: addedStock,
+        stockMin: Math.max(1, Math.round(addedStock * 0.25)),
+        netContent: Math.max(addedStock, netContent),
+        unit,
+        dailyRate: 1,
+        monthlyPurchases: 1,
+        priceHistory: [
+          {
+            date: txDate,
+            store: storeName,
+            price,
+            unitPrice: addedStock > 0 ? price / addedStock : price
+          }
+        ],
+        consumptionLog: []
+      });
+    }
   }
 
   function ensureQuantityAndDateInRegister() {
@@ -618,8 +681,8 @@
       storeName: $('shop-store')?.value || '',
       price: $('item-price')?.value || '',
       quantity: $('item-qty')?.value || 1,
-      netContent: $('item-content')?.value || 1000,
-      unit: $('item-unit')?.value || 'g',
+      netContent: $('item-content')?.value || 1,
+      unit: $('item-unit')?.value || 'un',
       season: $('shop-season')?.value || 'COMUN'
     });
 
@@ -653,12 +716,16 @@
     if ($('cart-count')) $('cart-count').textContent = currentCart.length;
     if ($('cart-total')) $('cart-total').textContent = fmtCLP(finalTotal);
 
-    list.innerHTML = currentCart.map((item, idx) => {
-      const qtyTag = item.quantity > 1 ? `${item.quantity} × ` : '';
-      const detail = item.mode === 'CONSUMO_RECURRENTE'
-        ? `(${qtyTag}${item.netContent}${item.unit})`
-        : (item.quantity > 1 ? `(${item.quantity} un)` : '(Uso/Otro)');
-      return `
+    list.innerHTML = currentCart
+      .map((item, idx) => {
+        const qtyTag = item.quantity > 1 ? `${item.quantity} × ` : '';
+        const detail =
+          item.mode === 'CONSUMO_RECURRENTE'
+            ? `(${qtyTag}${item.netContent}${item.unit})`
+            : item.quantity > 1
+            ? `(${item.quantity} un)`
+            : '(Uso/Otro)';
+        return `
         <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 text-xs">
           <div>
             <span class="font-bold text-slate-800">${item.name}</span>
@@ -670,46 +737,66 @@
           </div>
         </div>
       `;
-    }).join('');
+      })
+      .join('');
   }
 
   function renderCalendarSection(state) {
     if (!calendarMod || !$('cal-days-grid')) return;
-    const gridData = calendarMod.buildMonthGrid(calYear, calMonth, state.transactions, state.entityFilter, state.accounts);
+    const gridData = calendarMod.buildMonthGrid(
+      calYear,
+      calMonth,
+      state.transactions,
+      state.entityFilter,
+      state.accounts
+    );
     if ($('cal-month-title')) $('cal-month-title').textContent = gridData.monthLabel;
 
-    $('cal-days-grid').innerHTML = gridData.cells.map((c) => {
-      if (c.empty) return `<div class="h-11 rounded-lg bg-slate-50/40"></div>`;
-      const isSelected = c.iso === selectedDate;
-      const borderCls = isSelected
-        ? 'border-slate-900 ring-1 ring-slate-900 bg-slate-100'
-        : (c.count > 0 ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-100 bg-white');
-      const subText = c.expense > 0
-        ? `<span class="text-[9px] font-bold text-rose-600 leading-none truncate">-${calendarMod.fmtShortCLP(c.expense)}</span>`
-        : (c.income > 0
-          ? `<span class="text-[9px] font-bold text-emerald-600 leading-none truncate">+${calendarMod.fmtShortCLP(c.income)}</span>`
-          : `<span class="text-[9px] text-slate-300 leading-none">·</span>`);
-      return `
+    $('cal-days-grid').innerHTML = gridData.cells
+      .map((c) => {
+        if (c.empty) return `<div class="h-11 rounded-lg bg-slate-50/40"></div>`;
+        const isSelected = c.iso === selectedDate;
+        const borderCls = isSelected
+          ? 'border-slate-900 ring-1 ring-slate-900 bg-slate-100'
+          : c.count > 0
+          ? 'border-emerald-200 bg-emerald-50/40'
+          : 'border-slate-100 bg-white';
+        const subText =
+          c.expense > 0
+            ? `<span class="text-[9px] font-bold text-rose-600 leading-none truncate">-${calendarMod.fmtShortCLP(c.expense)}</span>`
+            : c.income > 0
+            ? `<span class="text-[9px] font-bold text-emerald-600 leading-none truncate">+${calendarMod.fmtShortCLP(c.income)}</span>`
+            : `<span class="text-[9px] text-slate-300 leading-none">·</span>`;
+        return `
         <button type="button" data-cal-day="${c.iso}" class="h-11 rounded-lg border px-1 py-1 flex flex-col items-center justify-between ${borderCls}">
           <span class="text-[11px] font-bold text-slate-800 leading-none">${c.day}</span>
           ${subText}
         </button>
       `;
-    }).join('');
+      })
+      .join('');
 
-    const dayTxs = calendarMod.getDayTransactions(selectedDate, state.transactions, state.entityFilter, state.accounts);
-    const dayExpense = dayTxs.filter((t) => t.type === 'GASTO').reduce((s, t) => s + Number(t.amount || 0), 0);
+    const dayTxs = calendarMod.getDayTransactions(
+      selectedDate,
+      state.transactions,
+      state.entityFilter,
+      state.accounts
+    );
+    const dayExpense = dayTxs
+      .filter((t) => t.type === 'GASTO')
+      .reduce((s, t) => s + Number(t.amount || 0), 0);
 
     if ($('cal-selected-date-label')) $('cal-selected-date-label').textContent = `Fecha: ${selectedDate}`;
     if ($('cal-day-expense-badge')) $('cal-day-expense-badge').textContent = `-${fmtCLP(dayExpense)}`;
 
     if ($('cal-day-tx-list')) {
       $('cal-day-tx-list').innerHTML = dayTxs.length
-        ? dayTxs.map((t) => {
-            const isInc = t.type === 'INGRESO';
-            const color = isInc ? 'text-emerald-600' : 'text-rose-600';
-            const sign = isInc ? '+' : '-';
-            return `
+        ? dayTxs
+            .map((t) => {
+              const isInc = t.type === 'INGRESO';
+              const color = isInc ? 'text-emerald-600' : 'text-rose-600';
+              const sign = isInc ? '+' : '-';
+              return `
               <div class="py-2 flex items-center justify-between text-xs gap-2">
                 <div class="min-w-0">
                   <div class="font-bold text-slate-800 truncate">${t.note}</div>
@@ -718,12 +805,22 @@
                 <div class="font-extrabold text-xs shrink-0 ${color}">${sign}${fmtCLP(t.amount)}</div>
               </div>
             `;
-          }).join('')
+            })
+            .join('')
         : `<div class="py-2 text-xs text-slate-400">Sin movimientos registrados en esta fecha.</div>`;
     }
 
-    const comp = calendarMod.getComparativeStats(selectedDate, calYear, calMonth, state.transactions, state.entityFilter, state.accounts);
-    if ($('cal-comp-subtitle')) $('cal-comp-subtitle').textContent = `Corte comparativo al día ${comp.refDay} de cada período`;
+    const comp = calendarMod.getComparativeStats(
+      selectedDate,
+      calYear,
+      calMonth,
+      state.transactions,
+      state.entityFilter,
+      state.accounts
+    );
+    if ($('cal-comp-subtitle')) {
+      $('cal-comp-subtitle').textContent = `Corte comparativo al día ${comp.refDay} de cada período`;
+    }
 
     if ($('cal-comparative-cards')) {
       $('cal-comparative-cards').innerHTML = `
@@ -765,9 +862,10 @@
     ['ALL', 'PERSONAL', 'EMPRESA'].forEach((flt) => {
       const btn = $('filter-' + flt);
       if (btn) {
-        btn.className = (flt === f)
-          ? 'px-2 py-1 rounded-lg bg-white text-slate-900 shadow-sm'
-          : 'px-2 py-1 rounded-lg text-slate-300';
+        btn.className =
+          flt === f
+            ? 'px-2 py-1 rounded-lg bg-white text-slate-900 shadow-sm'
+            : 'px-2 py-1 rounded-lg text-slate-300';
       }
     });
 
@@ -776,7 +874,11 @@
 
     if ($('summary-scope-label')) {
       $('summary-scope-label').textContent =
-        f === 'ALL' ? 'Patrimonio Consolidado' : (f === 'PERSONAL' ? 'Patrimonio Personal' : 'Capital Empresa');
+        f === 'ALL'
+          ? 'Patrimonio Consolidado'
+          : f === 'PERSONAL'
+          ? 'Patrimonio Personal'
+          : 'Capital Empresa';
     }
     if ($('total-balance-display')) $('total-balance-display').textContent = fmtCLP(totalBal);
 
@@ -790,14 +892,20 @@
       return t.entity === f;
     });
 
-    const incMonth = filteredTx.filter((t) => t.type === 'INGRESO').reduce((s, t) => s + Number(t.amount || 0), 0);
-    const expMonth = filteredTx.filter((t) => t.type === 'GASTO').reduce((s, t) => s + Number(t.amount || 0), 0);
+    const incMonth = filteredTx
+      .filter((t) => t.type === 'INGRESO')
+      .reduce((s, t) => s + Number(t.amount || 0), 0);
+    const expMonth = filteredTx
+      .filter((t) => t.type === 'GASTO')
+      .reduce((s, t) => s + Number(t.amount || 0), 0);
     if ($('month-income-display')) $('month-income-display').textContent = '+' + fmtCLP(incMonth);
     if ($('month-expense-display')) $('month-expense-display').textContent = '-' + fmtCLP(expMonth);
     if ($('month-net-display')) $('month-net-display').textContent = fmtCLP(incMonth - expMonth);
 
     if ($('accounts-list')) {
-      $('accounts-list').innerHTML = filteredAccounts.map((acc) => `
+      $('accounts-list').innerHTML = filteredAccounts
+        .map(
+          (acc) => `
         <div class="bg-white p-3 rounded-2xl border border-slate-200 card-shadow flex items-center justify-between gap-2">
           <div class="min-w-0">
             <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-md ${acc.entity === 'EMPRESA' ? 'bg-indigo-100 text-indigo-800' : 'badge-accent'}">
@@ -813,10 +921,14 @@
             <button type="button" data-del-acc="${acc.id}" title="Borrar cuenta" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-[11px] font-bold">🗑</button>
           </div>
         </div>
-      `).join('');
+      `
+        )
+        .join('');
     }
 
-    const accOptions = (state.accounts || []).map((a) => `<option value="${a.id}">[${a.entity}] ${a.name} (${fmtCLP(a.balance)})</option>`).join('');
+    const accOptions = (state.accounts || [])
+      .map((a) => `<option value="${a.id}">[${a.entity}] ${a.name} (${fmtCLP(a.balance)})</option>`)
+      .join('');
     ['shop-account', 'quick-exp-account', 'inc-account', 'trf-from', 'trf-to'].forEach((selId) => {
       const el = $(selId);
       if (!el) return;
@@ -829,11 +941,14 @@
 
     if ($('budgets-list')) {
       const filteredBudgets = (state.budgets || []).filter((b) => f === 'ALL' || b.entity === f);
-      $('budgets-list').innerHTML = filteredBudgets.map((b) => {
-        const spent = filteredTx.filter((t) => t.type === 'GASTO' && t.category === b.category).reduce((s, t) => s + Number(t.amount || 0), 0);
-        const pct = Math.min(100, Math.round((spent / Math.max(1, b.limit)) * 100));
-        const barColor = pct >= 90 ? 'bg-rose-500' : (pct >= 70 ? 'bg-amber-500' : 'bg-emerald-500');
-        return `
+      $('budgets-list').innerHTML = filteredBudgets
+        .map((b) => {
+          const spent = filteredTx
+            .filter((t) => t.type === 'GASTO' && t.category === b.category)
+            .reduce((s, t) => s + Number(t.amount || 0), 0);
+          const pct = Math.min(100, Math.round((spent / Math.max(1, b.limit)) * 100));
+          const barColor = pct >= 90 ? 'bg-rose-500' : pct >= 70 ? 'bg-amber-500' : 'bg-emerald-500';
+          return `
           <div>
             <div class="flex justify-between text-[11px] mb-1">
               <span class="font-bold text-slate-700">${b.category} <span class="text-[10px] text-slate-400">(${b.entity})</span></span>
@@ -844,20 +959,23 @@
             </div>
           </div>
         `;
-      }).join('');
+        })
+        .join('');
     }
 
     if ($('tx-count-badge')) $('tx-count-badge').textContent = filteredTx.length;
     if ($('transactions-list')) {
-      $('transactions-list').innerHTML = filteredTx.slice(0, 15).map((t) => {
-        const isTrf = t.type === 'TRANSFERENCIA';
-        const isInc = t.type === 'INGRESO';
-        const color = isTrf ? 'text-indigo-600' : (isInc ? 'text-emerald-600' : 'text-rose-600');
-        const sign = isTrf ? '🔄 ' : (isInc ? '+' : '-');
-        const receiptBtn = t.receipt
-          ? `<button type="button" data-view-receipt="${t.id}" class="mt-1 inline-block text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">🧾 Boleta</button>`
-          : '';
-        return `
+      $('transactions-list').innerHTML = filteredTx
+        .slice(0, 15)
+        .map((t) => {
+          const isTrf = t.type === 'TRANSFERENCIA';
+          const isInc = t.type === 'INGRESO';
+          const color = isTrf ? 'text-indigo-600' : isInc ? 'text-emerald-600' : 'text-rose-600';
+          const sign = isTrf ? '🔄 ' : isInc ? '+' : '-';
+          const receiptBtn = t.receipt
+            ? `<button type="button" data-view-receipt="${t.id}" class="mt-1 inline-block text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">🧾 Boleta</button>`
+            : '';
+          return `
           <div class="py-2 flex items-center justify-between text-xs gap-2">
             <div class="min-w-0">
               <div class="font-bold text-slate-800 truncate">${t.note}</div>
@@ -867,7 +985,8 @@
             <div class="font-extrabold text-xs shrink-0 ${color}">${sign}${fmtCLP(t.amount)}</div>
           </div>
         `;
-      }).join('');
+        })
+        .join('');
     }
 
     const products = state.products || [];
@@ -879,7 +998,12 @@
     if ($('bulk-suggestions-list')) {
       const bulkCandidates = recurrents.filter((p) => (p.monthlyPurchases || 0) >= 3);
       $('bulk-suggestions-list').innerHTML = bulkCandidates.length
-        ? bulkCandidates.map((p) => `<div>• <strong>${p.name}</strong> (~${p.monthlyPurchases}x/mes): conviene formato mayorista para ahorrar viajes.</div>`).join('')
+        ? bulkCandidates
+            .map(
+              (p) =>
+                `<div>• <strong>${p.name}</strong> (~${p.monthlyPurchases}x/mes): conviene formato mayorista para ahorrar viajes.</div>`
+            )
+            .join('')
         : '<div>Registra más compras recurrentes para sugerir compras por mayor.</div>';
     }
 
@@ -888,15 +1012,25 @@
     const smartItems = [
       ...lowStock.map((p) => {
         const best = (p.priceHistory || []).slice().sort((a, b) => a.unitPrice - b.unitPrice)[0];
-        return { name: p.name, reason: `Queda ${p.stockCurrent}${p.unit}`, bestStore: best ? `Mejor: ${best.store}` : 'Sin historial' };
+        return {
+          name: p.name,
+          reason: `Queda ${p.stockCurrent}${p.unit}`,
+          bestStore: best ? `Mejor: ${best.store}` : 'Sin historial'
+        };
       }),
-      ...replaceWear.map((p) => ({ name: p.name, reason: `Reemplazo (${p.usesCount} usos)`, bestStore: `Antes: ${p.store}` }))
+      ...replaceWear.map((p) => ({
+        name: p.name,
+        reason: `Reemplazo (${p.usesCount} usos)`,
+        bestStore: `Antes: ${p.store}`
+      }))
     ];
 
     if ($('smart-list-badge')) $('smart-list-badge').textContent = `${smartItems.length} ítems`;
     if ($('smart-shopping-list')) {
       $('smart-shopping-list').innerHTML = smartItems.length
-        ? smartItems.map((i) => `
+        ? smartItems
+            .map(
+              (i) => `
             <div class="flex items-center justify-between bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs gap-2">
               <div>
                 <div class="font-bold text-slate-800">${i.name}</div>
@@ -904,21 +1038,26 @@
               </div>
               <span class="badge-accent font-bold px-2 py-1 rounded-lg text-[10px] shrink-0">🏆 ${i.bestStore}</span>
             </div>
-          `).join('')
+          `
+            )
+            .join('')
         : '<div class="text-xs text-slate-400">Todo abastecido.</div>';
     }
 
     if ($('pantry-stock-list')) {
-      $('pantry-stock-list').innerHTML = recurrents.map((p) => {
-        const pct = Math.min(100, Math.round((p.stockCurrent / Math.max(1, p.netContent)) * 100));
-        const daysLeft = p.dailyRate ? Math.floor(p.stockCurrent / p.dailyRate) : '?';
-        const barColor = pct <= 25 ? 'bg-rose-500' : (pct <= 50 ? 'bg-amber-500' : 'bg-emerald-500');
-        const defaultConsume = p.dailyRate || (p.unit === 'un' ? 1 : 100);
-        const lastLog = (p.consumptionLog && p.consumptionLog[0])
-          ? `Último: -${p.consumptionLog[0].amount}${p.unit} (${p.consumptionLog[0].date})`
-          : '';
+      $('pantry-stock-list').innerHTML = recurrents.length
+        ? recurrents
+            .map((p) => {
+              const pct = Math.min(100, Math.round((p.stockCurrent / Math.max(1, p.netContent)) * 100));
+              const daysLeft = p.dailyRate ? Math.floor(p.stockCurrent / p.dailyRate) : '?';
+              const barColor = pct <= 25 ? 'bg-rose-500' : pct <= 50 ? 'bg-amber-500' : 'bg-emerald-500';
+              const defaultConsume = p.dailyRate || (p.unit === 'un' ? 1 : 100);
+              const lastLog =
+                p.consumptionLog && p.consumptionLog[0]
+                  ? `Último: -${p.consumptionLog[0].amount}${p.unit} (${p.consumptionLog[0].date})`
+                  : '';
 
-        return `
+              return `
           <div class="border border-slate-100 rounded-xl p-2.5 bg-slate-50/60 space-y-2">
             <div class="flex justify-between items-center text-xs gap-2">
               <div class="min-w-0">
@@ -947,16 +1086,19 @@
             </div>
           </div>
         `;
-      }).join('');
+            })
+            .join('')
+        : '<div class="text-xs text-slate-400">Sin productos en despensa aún.</div>';
     }
 
     if ($('wearables-list')) {
       const wearables = products.filter((p) => p.mode === 'DESGASTE_USO');
       $('wearables-list').innerHTML = wearables.length
-        ? wearables.map((w) => {
-            const cpw = Math.round((w.purchasePrice || 0) / Math.max(1, w.usesCount || 1));
-            const isRep = w.status === 'REEMPLAZAR';
-            return `
+        ? wearables
+            .map((w) => {
+              const cpw = Math.round((w.purchasePrice || 0) / Math.max(1, w.usesCount || 1));
+              const isRep = w.status === 'REEMPLAZAR';
+              return `
               <div class="border border-slate-200 rounded-xl p-3 space-y-2">
                 <div class="flex justify-between items-start gap-2">
                   <div>
@@ -981,7 +1123,8 @@
                 </div>
               </div>
             `;
-          }).join('')
+            })
+            .join('')
         : '<div class="text-xs text-slate-400">Sin artículos por uso registrados.</div>';
     }
 
@@ -998,11 +1141,22 @@
     try { ensureInvestCategoryOption(); } catch (_) {}
 
     document.querySelectorAll('[data-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => store?.setEntityFilter(btn.getAttribute('data-filter')));
+      btn.addEventListener('click', () => {
+        const flt = btn.getAttribute('data-filter') || 'ALL';
+        if (store && typeof store.setEntityFilter === 'function') {
+          store.setEntityFilter(flt);
+        } else if (store && typeof store.getState === 'function') {
+          store.getState().entityFilter = flt;
+          if (typeof store.commit === 'function') store.commit();
+        }
+        renderAll();
+      });
     });
+
     document.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
     });
+
     document.querySelectorAll('[data-txmode]').forEach((btn) => {
       btn.addEventListener('click', () => setTxMode(btn.getAttribute('data-txmode')));
     });
@@ -1036,13 +1190,19 @@
 
     on('btn-cal-prev', 'click', () => {
       calMonth -= 1;
-      if (calMonth < 0) { calMonth = 11; calYear -= 1; }
+      if (calMonth < 0) {
+        calMonth = 11;
+        calYear -= 1;
+      }
       renderAll();
     });
 
     on('btn-cal-next', 'click', () => {
       calMonth += 1;
-      if (calMonth > 11) { calMonth = 0; calYear += 1; }
+      if (calMonth > 11) {
+        calMonth = 0;
+        calYear += 1;
+      }
       renderAll();
     });
 
@@ -1118,14 +1278,23 @@
         savePurchaseDraft();
       });
     });
-    on('item-unit', 'change', () => { updateAdvisor(); savePurchaseDraft(); });
+    on('item-unit', 'change', () => {
+      updateAdvisor();
+      savePurchaseDraft();
+    });
     on('item-mode', 'change', toggleItemFields);
-    on('shop-season', 'change', () => { updateAdvisor(); savePurchaseDraft(); });
+    on('shop-season', 'change', () => {
+      updateAdvisor();
+      savePurchaseDraft();
+    });
     on('shop-account', 'change', savePurchaseDraft);
     on('shop-date', 'change', savePurchaseDraft);
 
     ['shop-subtotal', 'shop-discount'].forEach((id) => {
-      on(id, 'input', () => { renderCart(); savePurchaseDraft(); });
+      on(id, 'input', () => {
+        renderCart();
+        savePurchaseDraft();
+      });
     });
 
     const handleReceiptSelect = async (e) => {
@@ -1168,8 +1337,8 @@
       const price = Number($('item-price')?.value || 0);
       const quantity = Math.max(1, Number($('item-qty')?.value || 1));
       const mode = $('item-mode')?.value || 'CONSUMO_RECURRENTE';
-      const netContent = Math.max(0.1, Number($('item-content')?.value || 1000));
-      const unit = $('item-unit')?.value || 'g';
+      const netContent = Math.max(0.1, Number($('item-content')?.value || 1));
+      const unit = $('item-unit')?.value || 'un';
 
       if (!name) return showNotice('Ingresa el nombre del producto.', true);
       if (!price || price <= 0) return showNotice('Ingresa un precio válido.', true);
@@ -1213,8 +1382,15 @@
       if (!acc) return showNotice('Selecciona una cuenta de pago.', true);
 
       const itemsSum = currentCart.reduce((s, i) => s + Number(i.price || 0), 0);
+      const directName = ($('item-name')?.value || '').trim();
+      const directPrice = Number($('item-price')?.value || 0);
       const subVal = $('shop-subtotal')?.value;
-      const subtotal = (subVal !== undefined && subVal !== '') ? Number(subVal) : itemsSum;
+      const subtotal =
+        subVal !== undefined && subVal !== ''
+          ? Number(subVal)
+          : itemsSum > 0
+          ? itemsSum
+          : directPrice;
       const discount = Math.max(0, Number($('shop-discount')?.value || 0));
       const finalAmount = Math.max(0, subtotal - discount);
 
@@ -1224,21 +1400,42 @@
 
       const txDate = $('shop-date')?.value || selectedDate || new Date().toISOString().split('T')[0];
       const storeName = ($('shop-store')?.value || '').trim() || 'Compra';
+      const meta = {
+        storeName,
+        date: txDate,
+        season: $('shop-season')?.value || 'COMUN',
+        geo: currentGeo
+      };
+
+      if (currentCart.length) {
+        currentCart.forEach((it) => syncItemToPantry(st, it, meta));
+      } else if ($('item-mode')?.value !== 'DESGASTE_USO' && (directName || /almuerzo/i.test(storeName))) {
+        syncItemToPantry(
+          st,
+          {
+            name: directName || storeName || 'Almuerzo',
+            price: finalAmount,
+            quantity: Math.max(1, Number($('item-qty')?.value || 1)),
+            mode: 'CONSUMO_RECURRENTE',
+            netContent: Math.max(0.1, Number($('item-content')?.value || 1)),
+            unit: $('item-unit')?.value || 'un',
+            storeName
+          },
+          meta
+        );
+      }
 
       if (inventory && typeof inventory.registerPurchaseItems === 'function') {
         try {
-          inventory.registerPurchaseItems(currentCart, {
-            storeName,
-            date: txDate,
-            season: $('shop-season')?.value || 'COMUN',
-            geo: currentGeo
-          });
+          inventory.registerPurchaseItems(currentCart, meta);
         } catch (_) {}
       }
 
       acc.balance -= finalAmount;
       const summaryNote = currentCart.length
         ? `${storeName} (${currentCart.map((i) => i.name).join(', ')})`
+        : directName
+        ? `${storeName} - ${directName}`
         : storeName;
 
       st.transactions.unshift({
@@ -1256,22 +1453,48 @@
       st.transactions.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
       store.commit();
       clearPurchaseDraft();
-      showNotice('Compra guardada.');
+      renderAll();
+      showNotice('Compra guardada y enviada a Despensa.');
     });
 
     on('btn-save-expense', 'click', () => {
-      if (!finance) return;
+      if (!finance || !store) return;
+      const cat = $('quick-exp-category')?.value || 'Alimentación';
+      const amt = Number($('quick-exp-amount')?.value || 0);
+      const note = ($('quick-exp-note')?.value || '').trim();
+      const txDate = $('quick-exp-date')?.value || selectedDate;
+
       const res = finance.addSimpleTransaction(
         'GASTO',
         $('quick-exp-account')?.value,
-        $('quick-exp-category')?.value,
-        $('quick-exp-amount')?.value,
-        $('quick-exp-note')?.value,
-        $('quick-exp-date')?.value || selectedDate
+        cat,
+        amt,
+        note,
+        txDate
       );
       if (!res.ok) return showNotice(res.message, true);
+
+      if (cat === 'Alimentación' || /almuerzo|comida|colaci[oó]n/i.test(note)) {
+        const st = store.getState();
+        syncItemToPantry(
+          st,
+          {
+            name: note || 'Almuerzo',
+            price: amt,
+            quantity: 1,
+            mode: 'CONSUMO_RECURRENTE',
+            netContent: 1,
+            unit: 'un',
+            storeName: note || 'Almuerzo'
+          },
+          { storeName: note || 'Almuerzo', date: txDate }
+        );
+        store.commit();
+      }
+
       if ($('quick-exp-amount')) $('quick-exp-amount').value = '';
       if ($('quick-exp-note')) $('quick-exp-note').value = '';
+      renderAll();
       showNotice('Gasto registrado.');
     });
 
