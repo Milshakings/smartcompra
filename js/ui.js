@@ -2,9 +2,11 @@
   window.AppModules = window.AppModules || {};
   const { store, finance, inventory } = window.AppModules;
   const geoReceipt = window.AppModules.geoReceipt || null;
+  const calendarMod = window.AppModules.calendar || null;
   const { fmtCLP } = store;
 
   const GMAPS_KEY_STORAGE = 'smartfinanzas_gmaps_key';
+  const now = new Date();
 
   let currentCart = [];
   let currentReceipt = null;
@@ -13,6 +15,123 @@
   let activeTxMode = 'COMPRA_DETALLADA';
   let editingAccountId = null;
   let editingProductId = null;
+  let calYear = now.getFullYear();
+  let calMonth = now.getMonth();
+  let selectedDate = calendarMod ? calendarMod.getTodayISO() : now.toISOString().split('T')[0];
+
+  function showNotice(msg, isError) {
+    let banner = document.getElementById('app-notice-banner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'app-notice-banner';
+      banner.className = 'fixed top-16 inset-x-0 mx-auto max-w-md px-3.5 z-50 pointer-events-none';
+      document.body.appendChild(banner);
+    }
+    const tone = isError
+      ? 'bg-rose-900 text-white border-rose-700'
+      : 'bg-slate-900 text-white border-slate-700';
+    banner.innerHTML = `<div class="rounded-xl border px-3 py-2 text-xs font-semibold shadow-lg ${tone}">${msg}</div>`;
+    clearTimeout(window.__noticeTimer);
+    window.__noticeTimer = setTimeout(() => {
+      if (banner) banner.innerHTML = '';
+    }, 2600);
+  }
+
+  function ensureCalendarTabAndSection() {
+    const navGrid = document.querySelector('nav .grid');
+    if (navGrid && !document.getElementById('nav-calendario')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('data-tab', 'calendario');
+      btn.id = 'nav-calendario';
+      btn.className = 'tab-inactive flex flex-col items-center justify-center gap-0.5';
+      btn.innerHTML = `<span class="text-base leading-none">📅</span><span>Calendario</span>`;
+      const cloudNav = document.getElementById('nav-cloud');
+      navGrid.insertBefore(btn, cloudNav || null);
+      navGrid.className = 'grid grid-cols-6 text-center text-[10px] py-1';
+    }
+
+    const main = document.querySelector('main');
+    if (main && !document.getElementById('view-calendario')) {
+      const sec = document.createElement('section');
+      sec.id = 'view-calendario';
+      sec.className = 'hidden space-y-3.5';
+      sec.innerHTML = `
+        <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3">
+          <div class="flex items-center justify-between">
+            <button type="button" id="btn-cal-prev" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 text-xs font-bold">◀</button>
+            <h3 id="cal-month-title" class="text-xs font-extrabold uppercase tracking-wider text-slate-800"></h3>
+            <button type="button" id="btn-cal-next" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 text-xs font-bold">▶</button>
+          </div>
+          <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400">
+            <div>L</div><div>M</div><div>X</div><div>J</div><div>V</div><div>S</div><div>D</div>
+          </div>
+          <div id="cal-days-grid" class="grid grid-cols-7 gap-1 text-center"></div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+            <div>
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Registro del Día</h3>
+              <p id="cal-selected-date-label" class="text-[11px] font-semibold text-slate-500"></p>
+            </div>
+            <span id="cal-day-expense-badge" class="text-xs font-extrabold text-rose-600">-$0</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Fecha (Retroactiva)</label>
+              <input type="date" id="retro-tx-date" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tipo</label>
+              <select id="retro-tx-type" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white font-semibold">
+                <option value="GASTO">💸 Gasto</option>
+                <option value="INGRESO">💰 Ingreso</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Cuenta</label>
+              <select id="retro-tx-account" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Categoría</label>
+              <select id="retro-tx-category" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white">
+                <option value="Alimentación">🍽️ Alimentación</option>
+                <option value="Transporte">🚇 Transporte</option>
+                <option value="Servicios">💡 Servicios</option>
+                <option value="Invertir en Bolsa">📈 Invertir en Bolsa</option>
+                <option value="Operación Empresa">🏢 Operación Empresa</option>
+                <option value="Otros">📌 Otros</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Monto ($)</label>
+              <input type="number" id="retro-tx-amount" placeholder="5000" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Detalle</label>
+              <input type="text" id="retro-tx-note" placeholder="Ej. Almuerzo o compra pasada" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+            </div>
+          </div>
+
+          <button type="button" id="btn-save-retro-tx" class="w-full py-2 btn-accent rounded-xl text-xs font-extrabold">
+            Guardar Movimiento en Fecha
+          </button>
+
+          <div id="cal-day-tx-list" class="divide-y divide-slate-100 pt-1"></div>
+        </div>
+      `;
+      const cloudSec = document.getElementById('view-cloud');
+      main.insertBefore(sec, cloudSec || null);
+    }
+  }
 
   function ensureEditModals() {
     if (document.getElementById('modal-edit-account')) return;
@@ -244,7 +363,7 @@
 
   function switchTab(tab) {
     activeTab = tab;
-    ['cuentas', 'registrar', 'despensa', 'ropa', 'cloud'].forEach((t) => {
+    ['cuentas', 'registrar', 'despensa', 'ropa', 'calendario', 'cloud'].forEach((t) => {
       const view = document.getElementById('view-' + t);
       const nav = document.getElementById('nav-' + t);
       if (view) view.classList.toggle('hidden', t !== tab);
@@ -335,6 +454,59 @@
     `).join('');
   }
 
+  function renderCalendarSection(state) {
+    if (!calendarMod || !document.getElementById('cal-days-grid')) return;
+    const gridData = calendarMod.buildMonthGrid(calYear, calMonth, state.transactions, state.entityFilter, state.accounts);
+    document.getElementById('cal-month-title').textContent = gridData.monthLabel;
+
+    document.getElementById('cal-days-grid').innerHTML = gridData.cells.map((c) => {
+      if (c.empty) return `<div class="h-11 rounded-lg bg-slate-50/40"></div>`;
+      const isSelected = c.iso === selectedDate;
+      const borderCls = isSelected
+        ? 'border-slate-900 ring-1 ring-slate-900 bg-slate-100'
+        : (c.count > 0 ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-100 bg-white');
+      const subText = c.expense > 0
+        ? `<span class="text-[9px] font-bold text-rose-600 leading-none truncate">-${calendarMod.fmtShortCLP(c.expense)}</span>`
+        : (c.income > 0
+          ? `<span class="text-[9px] font-bold text-emerald-600 leading-none truncate">+${calendarMod.fmtShortCLP(c.income)}</span>`
+          : `<span class="text-[9px] text-slate-300 leading-none">·</span>`);
+      return `
+        <button type="button" data-cal-day="${c.iso}" class="h-11 rounded-lg border px-1 py-1 flex flex-col items-center justify-between ${borderCls}">
+          <span class="text-[11px] font-bold text-slate-800 leading-none">${c.day}</span>
+          ${subText}
+        </button>
+      `;
+    }).join('');
+
+    const retroDateEl = document.getElementById('retro-tx-date');
+    if (retroDateEl && !retroDateEl.dataset.userEdited) {
+      retroDateEl.value = selectedDate;
+    }
+
+    const dayTxs = calendarMod.getDayTransactions(selectedDate, state.transactions, state.entityFilter, state.accounts);
+    const dayExpense = dayTxs.filter((t) => t.type === 'GASTO').reduce((s, t) => s + Number(t.amount || 0), 0);
+
+    document.getElementById('cal-selected-date-label').textContent = `Fecha seleccionada: ${selectedDate}`;
+    document.getElementById('cal-day-expense-badge').textContent = `-${fmtCLP(dayExpense)}`;
+
+    document.getElementById('cal-day-tx-list').innerHTML = dayTxs.length
+      ? dayTxs.map((t) => {
+          const isInc = t.type === 'INGRESO';
+          const color = isInc ? 'text-emerald-600' : 'text-rose-600';
+          const sign = isInc ? '+' : '-';
+          return `
+            <div class="py-2 flex items-center justify-between text-xs gap-2">
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 truncate">${t.note}</div>
+                <div class="text-[10px] text-slate-400">${t.category || t.type}</div>
+              </div>
+              <div class="font-extrabold text-xs shrink-0 ${color}">${sign}${fmtCLP(t.amount)}</div>
+            </div>
+          `;
+        }).join('')
+      : `<div class="py-2 text-xs text-slate-400">Sin movimientos registrados en esta fecha.</div>`;
+  }
+
   function renderAll() {
     const state = store.getState();
     const f = state.entityFilter;
@@ -390,7 +562,7 @@
     `).join('');
 
     const accOptions = state.accounts.map((a) => `<option value="${a.id}">[${a.entity}] ${a.name} (${fmtCLP(a.balance)})</option>`).join('');
-    ['shop-account', 'quick-exp-account', 'inc-account', 'trf-from', 'trf-to'].forEach((selId) => {
+    ['shop-account', 'quick-exp-account', 'inc-account', 'trf-from', 'trf-to', 'retro-tx-account'].forEach((selId) => {
       const el = document.getElementById(selId);
       if (el) el.innerHTML = accOptions;
     });
@@ -521,9 +693,12 @@
           `;
         }).join('')
       : '<div class="text-xs text-slate-400">Sin artículos por uso registrados.</div>';
+
+    renderCalendarSection(state);
   }
 
   function bindEvents() {
+    ensureCalendarTabAndSection();
     ensureEditModals();
     ensurePurchaseExtras();
     ensureGoogleMapsSettingsCard();
@@ -547,9 +722,10 @@
         document.getElementById('new-acc-entity').value,
         document.getElementById('new-acc-balance').value
       );
-      if (!res.ok) return alert(res.message);
+      if (!res.ok) return showNotice(res.message, true);
       document.getElementById('new-acc-name').value = '';
       toggleModal('modal-new-account', false);
+      showNotice('Cuenta creada.');
     });
 
     document.getElementById('accounts-list').addEventListener('click', (e) => {
@@ -559,10 +735,76 @@
       const delBtn = e.target.closest('[data-del-acc]');
       if (delBtn) {
         const id = delBtn.getAttribute('data-del-acc');
-        if (!confirm('¿Eliminar esta cuenta?')) return;
         const res = finance.deleteAccount(id);
-        if (!res.ok) alert(res.message);
+        if (!res.ok) {
+          showNotice(res.message, true);
+        } else {
+          showNotice('Cuenta eliminada.');
+        }
       }
+    });
+
+    document.getElementById('btn-cal-prev').addEventListener('click', () => {
+      calMonth -= 1;
+      if (calMonth < 0) {
+        calMonth = 11;
+        calYear -= 1;
+      }
+      renderAll();
+    });
+
+    document.getElementById('btn-cal-next').addEventListener('click', () => {
+      calMonth += 1;
+      if (calMonth > 11) {
+        calMonth = 0;
+        calYear += 1;
+      }
+      renderAll();
+    });
+
+    document.getElementById('cal-days-grid').addEventListener('click', (e) => {
+      const dayBtn = e.target.closest('[data-cal-day]');
+      if (!dayBtn) return;
+      selectedDate = dayBtn.getAttribute('data-cal-day');
+      const retroDateEl = document.getElementById('retro-tx-date');
+      if (retroDateEl) {
+        retroDateEl.value = selectedDate;
+        delete retroDateEl.dataset.userEdited;
+      }
+      renderAll();
+    });
+
+    const retroDateEl = document.getElementById('retro-tx-date');
+    if (retroDateEl) {
+      retroDateEl.addEventListener('change', () => {
+        retroDateEl.dataset.userEdited = '1';
+        if (retroDateEl.value) {
+          selectedDate = retroDateEl.value;
+          const parts = selectedDate.split('-').map(Number);
+          if (parts.length === 3) {
+            calYear = parts[0];
+            calMonth = parts[1] - 1;
+          }
+          renderAll();
+        }
+      });
+    }
+
+    document.getElementById('btn-save-retro-tx').addEventListener('click', () => {
+      const dateVal = document.getElementById('retro-tx-date').value || selectedDate;
+      const typeVal = document.getElementById('retro-tx-type').value;
+      const accVal = document.getElementById('retro-tx-account').value;
+      const catVal = document.getElementById('retro-tx-category').value;
+      const amtVal = document.getElementById('retro-tx-amount').value;
+      const noteVal = document.getElementById('retro-tx-note').value;
+
+      const res = finance.addSimpleTransaction(typeVal, accVal, catVal, amtVal, noteVal, dateVal);
+      if (!res.ok) return showNotice(res.message, true);
+
+      selectedDate = dateVal;
+      document.getElementById('retro-tx-amount').value = '';
+      document.getElementById('retro-tx-note').value = '';
+      showNotice(`Movimiento guardado en ${dateVal}.`);
     });
 
     document.getElementById('transactions-list').addEventListener('click', (e) => {
@@ -585,9 +827,10 @@
         document.getElementById('edit-acc-entity').value,
         document.getElementById('edit-acc-balance').value
       );
-      if (!res.ok) return alert(res.message);
+      if (!res.ok) return showNotice(res.message, true);
       editingAccountId = null;
       toggleModal('modal-edit-account', false);
+      showNotice('Cuenta actualizada.');
     });
 
     document.getElementById('btn-close-edit-product').addEventListener('click', () => {
@@ -611,9 +854,10 @@
       }
 
       const res = inventory.updateProduct(editingProductId, patch);
-      if (!res.ok) return alert(res.message);
+      if (!res.ok) return showNotice(res.message, true);
       editingProductId = null;
       toggleModal('modal-edit-product', false);
+      showNotice('Producto actualizado.');
     });
 
     ['shop-store', 'item-name', 'item-price', 'item-content'].forEach((id) => {
@@ -660,7 +904,7 @@
 
     document.getElementById('btn-save-gmaps-key').addEventListener('click', () => {
       const key = document.getElementById('gmaps-key-input').value.trim();
-      if (!key) return alert('Ingresa una clave válida de Google Maps');
+      if (!key) return showNotice('Ingresa una clave válida de Google Maps', true);
       localStorage.setItem(GMAPS_KEY_STORAGE, key);
       document.getElementById('gmaps-key-status').textContent = '✅ Clave de Google Maps guardada.';
       if (geoReceipt) geoReceipt.loadGoogleMapsScript(key).catch(() => {});
@@ -672,7 +916,7 @@
       const price = Number(document.getElementById('item-price').value);
       const netContent = mode === 'CONSUMO_RECURRENTE' ? (Number(document.getElementById('item-content').value) || 1000) : 1;
       const unit = mode === 'CONSUMO_RECURRENTE' ? document.getElementById('item-unit').value : 'un';
-      if (!name || price <= 0) return alert('Ingresa nombre y precio válido');
+      if (!name || price <= 0) return showNotice('Ingresa nombre y precio válido', true);
       currentCart.push({ mode, name, price, netContent, unit });
       document.getElementById('item-name').value = '';
       document.getElementById('item-price').value = '';
@@ -704,7 +948,7 @@
           receipt: currentReceipt
         }
       );
-      if (!res.ok) return alert(res.message);
+      if (!res.ok) return showNotice(res.message, true);
 
       currentCart = [];
       currentReceipt = null;
@@ -716,6 +960,7 @@
       document.getElementById('shop-geo-label').textContent = '';
       renderCart();
       switchTab('cuentas');
+      showNotice('Compra guardada.');
     });
 
     document.getElementById('btn-save-expense').addEventListener('click', () => {
@@ -726,10 +971,11 @@
         document.getElementById('quick-exp-amount').value,
         document.getElementById('quick-exp-note').value
       );
-      if (!res.ok) return alert(res.message);
+      if (!res.ok) return showNotice(res.message, true);
       document.getElementById('quick-exp-amount').value = '';
       document.getElementById('quick-exp-note').value = '';
       switchTab('cuentas');
+      showNotice('Gasto registrado.');
     });
 
     document.getElementById('btn-save-income').addEventListener('click', () => {
@@ -740,10 +986,11 @@
         document.getElementById('inc-amount').value,
         document.getElementById('inc-note').value
       );
-      if (!res.ok) return alert(res.message);
+      if (!res.ok) return showNotice(res.message, true);
       document.getElementById('inc-amount').value = '';
       document.getElementById('inc-note').value = '';
       switchTab('cuentas');
+      showNotice('Ingreso registrado.');
     });
 
     document.getElementById('btn-execute-transfer').addEventListener('click', () => {
@@ -753,10 +1000,11 @@
         document.getElementById('trf-amount').value,
         document.getElementById('trf-note').value
       );
-      if (!res.ok) return alert(res.message);
+      if (!res.ok) return showNotice(res.message, true);
       document.getElementById('trf-amount').value = '';
       document.getElementById('trf-note').value = '';
       switchTab('cuentas');
+      showNotice('Transferencia realizada.');
     });
 
     document.getElementById('pantry-stock-list').addEventListener('click', (e) => {
@@ -767,8 +1015,9 @@
       if (editBtn) return openEditProductModal(editBtn.getAttribute('data-edit-prod'));
 
       const delBtn = e.target.closest('[data-del-prod]');
-      if (delBtn && confirm('¿Borrar este producto de la despensa?')) {
+      if (delBtn) {
         inventory.deleteProduct(delBtn.getAttribute('data-del-prod'));
+        showNotice('Producto eliminado.');
       }
     });
 
@@ -783,8 +1032,9 @@
       if (editBtn) return openEditProductModal(editBtn.getAttribute('data-edit-prod'));
 
       const delBtn = e.target.closest('[data-del-prod]');
-      if (delBtn && confirm('¿Borrar este artículo?')) {
+      if (delBtn) {
         inventory.deleteProduct(delBtn.getAttribute('data-del-prod'));
+        showNotice('Artículo eliminado.');
       }
     });
 
@@ -821,12 +1071,12 @@
         localStorage.setItem('smartfinanzas_fb_cfg', JSON.stringify(cfg));
         if (typeof window.__initFirebase === 'function') {
           window.__initFirebase(cfg);
-          alert('Configuración guardada y conectando a Firebase.');
+          showNotice('Configuración guardada y conectando a Firebase.');
         } else {
-          alert('Configuración guardada localmente.');
+          showNotice('Configuración guardada localmente.');
         }
       } catch (_) {
-        alert('JSON inválido.');
+        showNotice('JSON inválido.', true);
       }
     });
 
@@ -834,7 +1084,7 @@
       if (typeof window.__googleLogin === 'function') {
         window.__googleLogin();
       } else {
-        alert('Guarda primero tu firebaseConfig.');
+        showNotice('Guarda primero tu firebaseConfig.', true);
       }
     });
 
