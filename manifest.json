@@ -1,15 +1,17 @@
 {
-  "name": "SmartCompra & Finanzas Pro",
+  "name": "SmartFinanzas",
   "short_name": "SmartFinanzas",
-  "start_url": "./index.html",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#059669",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "portrait",
   "icons": [
     {
-      "src": "./icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f172a'/%3E%3Crect x='22' y='22' width='84' height='84' rx='20' fill='%2310b981'/%3E%3Ctext x='64' y='78' font-size='48' text-anchor='middle'%3E%F0%9F%92%BC%3C/text%3E%3C/svg%3E",
+      "sizes": "128x128 512x512",
+      "type": "image/svg+xml",
       "purpose": "any maskable"
     }
   ]
