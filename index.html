@@ -18,14 +18,7 @@
         <div id="app-brand-icon" class="w-8 h-8 rounded-xl bg-emerald-500 text-slate-950 flex items-center justify-center font-extrabold text-base shrink-0 overflow-hidden">
           💼
         </div>
-        <div class="min-w-0">
-          <h1 class="text-sm font-extrabold leading-tight truncate">SmartFinanzas</h1>
-          <div class="flex items-center gap-1.5">
-            <span id="cloud-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
-            <p id="sync-status-text" class="text-[10px] text-emerald-300 truncate">Modo local activo</p>
-            <span id="cloud-status-text" class="text-[10px] text-slate-300 truncate"></span>
-          </div>
-        </div>
+        <h1 class="text-sm font-extrabold leading-tight truncate">SmartFinanzas</h1>
       </div>
       <div class="flex items-center gap-1 bg-slate-800 p-1 rounded-xl text-[10px] font-bold shrink-0">
         <button type="button" id="filter-ALL" data-filter="ALL" class="px-2 py-1 rounded-lg bg-white text-slate-900 shadow-sm">Todo</button>
@@ -93,7 +86,7 @@
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Comercio / Local</label>
-            <input type="text" id="shop-store" placeholder="Ej. Líder, Feria" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
+            <input type="text" id="shop-store" placeholder="Ej. Líder, Feria, Almuerzo" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
           </div>
         </div>
 
@@ -108,7 +101,7 @@
             </div>
             <div>
               <label class="block text-[11px] font-semibold text-slate-600 mb-1">Producto</label>
-              <input type="text" id="item-name" list="products-datalist" placeholder="Ej. Pan, Leche" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+              <input type="text" id="item-name" list="products-datalist" placeholder="Ej. Almuerzo, Pan, Leche" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
               <datalist id="products-datalist"></datalist>
             </div>
           </div>
@@ -120,7 +113,7 @@
             </div>
             <div id="field-net-content">
               <label class="block text-[11px] font-semibold text-slate-600 mb-1">Contenido c/u</label>
-              <input type="number" id="item-content" value="1000" min="0.1" step="any" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+              <input type="number" id="item-content" value="1" min="0.1" step="any" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
             </div>
           </div>
 
@@ -128,9 +121,9 @@
             <div id="field-unit">
               <label class="block text-[11px] font-semibold text-slate-600 mb-1">Unidad</label>
               <select id="item-unit" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+                <option value="un">unidad (un)</option>
                 <option value="g">gramos (g)</option>
                 <option value="ml">mililitros (ml)</option>
-                <option value="un">unidad (un)</option>
               </select>
             </div>
             <button type="button" id="btn-add-cart-item" class="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
@@ -177,7 +170,7 @@
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">Nota</label>
-          <input type="text" id="quick-exp-note" placeholder="Detalle del gasto" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
+          <input type="text" id="quick-exp-note" placeholder="Ej. Almuerzo menú" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
         </div>
         <button type="button" id="btn-save-expense" class="w-full py-2.5 btn-accent rounded-xl text-xs font-bold">
           Registrar Gasto
