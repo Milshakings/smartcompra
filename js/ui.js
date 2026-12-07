@@ -6,6 +6,7 @@
   const { fmtCLP } = store;
 
   const GMAPS_KEY_STORAGE = 'smartfinanzas_gmaps_key';
+  const PURCHASE_DRAFT_KEY = 'smartfinanzas_purchase_draft_v1';
   const now = new Date();
 
   let currentCart = [];
@@ -18,6 +19,79 @@
   let calYear = now.getFullYear();
   let calMonth = now.getMonth();
   let selectedDate = calendarMod ? calendarMod.getTodayISO() : now.toISOString().split('T')[0];
+
+  function savePurchaseDraft() {
+    try {
+      const draft = {
+        activeTab,
+        activeTxMode,
+        accountId: document.getElementById('shop-account')?.value || '',
+        storeName: document.getElementById('shop-store')?.value || '',
+        date: document.getElementById('shop-date')?.value || selectedDate,
+        season: document.getElementById('shop-season')?.value || 'COMUN',
+        subtotal: document.getElementById('shop-subtotal')?.value || '',
+        discount: document.getElementById('shop-discount')?.value || '0',
+        itemMode: document.getElementById('item-mode')?.value || 'CONSUMO_RECURRENTE',
+        itemName: document.getElementById('item-name')?.value || '',
+        itemQty: document.getElementById('item-qty')?.value || '1',
+        itemPrice: document.getElementById('item-price')?.value || '',
+        itemContent: document.getElementById('item-content')?.value || '1000',
+        itemUnit: document.getElementById('item-unit')?.value || 'g',
+        cart: currentCart,
+        geo: currentGeo,
+        receipt: currentReceipt
+      };
+      localStorage.setItem(PURCHASE_DRAFT_KEY, JSON.stringify(draft));
+    } catch (_) {}
+  }
+
+  function clearPurchaseDraft() {
+    try {
+      localStorage.removeItem(PURCHASE_DRAFT_KEY);
+    } catch (_) {}
+  }
+
+  function restorePurchaseDraft() {
+    try {
+      const raw = localStorage.getItem(PURCHASE_DRAFT_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (!d) return;
+
+      if (Array.isArray(d.cart)) currentCart = d.cart;
+      if (d.geo) currentGeo = d.geo;
+      if (d.receipt) currentReceipt = d.receipt;
+
+      if (d.accountId && document.getElementById('shop-account')) {
+        const sel = document.getElementById('shop-account');
+        if (Array.from(sel.options).some((o) => o.value === d.accountId)) sel.value = d.accountId;
+      }
+      if (d.storeName && document.getElementById('shop-store')) document.getElementById('shop-store').value = d.storeName;
+      if (d.date && document.getElementById('shop-date')) document.getElementById('shop-date').value = d.date;
+      if (d.season && document.getElementById('shop-season')) document.getElementById('shop-season').value = d.season;
+      if (d.subtotal !== undefined && document.getElementById('shop-subtotal')) document.getElementById('shop-subtotal').value = d.subtotal;
+      if (d.discount !== undefined && document.getElementById('shop-discount')) document.getElementById('shop-discount').value = d.discount;
+
+      if (d.itemMode && document.getElementById('item-mode')) document.getElementById('item-mode').value = d.itemMode;
+      if (d.itemName && document.getElementById('item-name')) document.getElementById('item-name').value = d.itemName;
+      if (d.itemQty && document.getElementById('item-qty')) document.getElementById('item-qty').value = d.itemQty;
+      if (d.itemPrice && document.getElementById('item-price')) document.getElementById('item-price').value = d.itemPrice;
+      if (d.itemContent && document.getElementById('item-content')) document.getElementById('item-content').value = d.itemContent;
+      if (d.itemUnit && document.getElementById('item-unit')) document.getElementById('item-unit').value = d.itemUnit;
+
+      if (currentGeo && currentGeo.address && document.getElementById('shop-geo-label')) {
+        const geoEl = document.getElementById('shop-geo-label');
+        geoEl.textContent = `📍 ${currentGeo.address}`;
+        geoEl.classList.remove('hidden');
+      }
+      if (currentReceipt && document.getElementById('receipt-file-status')) {
+        document.getElementById('receipt-file-status').textContent = `📎 ${currentReceipt.name || 'Boleta adjunta'}`;
+      }
+
+      if (d.activeTab) activeTab = d.activeTab;
+      if (d.activeTxMode) activeTxMode = d.activeTxMode;
+    } catch (_) {}
+  }
 
   function showNotice(msg, isError) {
     let banner = document.getElementById('app-notice-banner');
@@ -91,6 +165,7 @@
       const el = document.getElementById(id);
       if (el) el.value = isoDate;
     });
+    savePurchaseDraft();
   }
 
   function ensureCalendarTabAndSection() {
@@ -390,6 +465,7 @@
       if (view) view.classList.toggle('hidden', t !== tab);
       if (nav) nav.className = (t === tab ? 'tab-active' : 'tab-inactive') + ' flex flex-col items-center justify-center gap-0.5';
     });
+    savePurchaseDraft();
   }
 
   function toggleModal(id, show) {
@@ -409,6 +485,7 @@
           : 'py-2 px-2 rounded-xl text-slate-600 text-center';
       }
     });
+    savePurchaseDraft();
   }
 
   function toggleItemFields() {
@@ -417,6 +494,7 @@
     document.getElementById('field-net-content').classList.toggle('hidden', hideNet);
     document.getElementById('field-unit').classList.toggle('hidden', hideNet);
     updateAdvisor();
+    savePurchaseDraft();
   }
 
   function updateAdvisor() {
@@ -620,7 +698,12 @@
     const accOptions = state.accounts.map((a) => `<option value="${a.id}">[${a.entity}] ${a.name} (${fmtCLP(a.balance)})</option>`).join('');
     ['shop-account', 'quick-exp-account', 'inc-account', 'trf-from', 'trf-to'].forEach((selId) => {
       const el = document.getElementById(selId);
-      if (el) el.innerHTML = accOptions;
+      if (!el) return;
+      const prevVal = el.value;
+      el.innerHTML = accOptions;
+      if (prevVal && Array.from(el.options).some((o) => o.value === prevVal)) {
+        el.value = prevVal;
+      }
     });
 
     const filteredBudgets = state.budgets.filter((b) => f === 'ALL' || b.entity === f);
@@ -694,485 +777,4 @@
       : '<div class="text-xs text-slate-400">Todo abastecido.</div>';
 
     document.getElementById('pantry-stock-list').innerHTML = recurrents.map((p) => {
-      const pct = Math.min(100, Math.round((p.stockCurrent / p.netContent) * 100));
-      const daysLeft = p.dailyRate ? Math.floor(p.stockCurrent / p.dailyRate) : '?';
-      const barColor = pct <= 25 ? 'bg-rose-500' : (pct <= 50 ? 'bg-amber-500' : 'bg-emerald-500');
-      const defaultConsume = p.dailyRate || (p.unit === 'un' ? 1 : 100);
-      const lastLog = (p.consumptionLog && p.consumptionLog[0])
-        ? `Último: -${p.consumptionLog[0].amount}${p.unit} (${p.consumptionLog[0].date})`
-        : '';
-
-      return `
-        <div class="border border-slate-100 rounded-xl p-2.5 bg-slate-50/60 space-y-2">
-          <div class="flex justify-between items-center text-xs gap-2">
-            <div class="min-w-0">
-              <span class="font-bold text-slate-800">${p.name}</span>
-              <span class="text-[11px] text-slate-500 block">${p.stockCurrent}/${p.netContent}${p.unit} · ~${daysLeft} días</span>
-              ${lastLog ? `<span class="text-[10px] text-slate-400 block">${lastLog}</span>` : ''}
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" data-sim-prod="${p.id}" class="bg-white border border-slate-300 px-2 py-1 rounded-lg font-bold text-[11px]">-1 día</button>
-              <button type="button" data-edit-prod="${p.id}" title="Editar producto" class="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-bold text-[11px]">✎</button>
-              <button type="button" data-del-prod="${p.id}" title="Borrar producto" class="bg-rose-50 text-rose-600 px-2 py-1 rounded-lg font-bold text-[11px]">🗑</button>
-            </div>
-          </div>
-
-          <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-            <div class="${barColor} h-full rounded-full" style="width: ${pct}%"></div>
-          </div>
-
-          <div class="flex items-center gap-1.5 pt-1">
-            <input type="number" id="consume-qty-${p.id}" value="${defaultConsume}" min="0.1" step="any" class="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white" />
-            <span class="text-[11px] text-slate-500 font-semibold">${p.unit}</span>
-            <input type="date" id="consume-date-${p.id}" value="${selectedDate}" class="flex-1 rounded-lg border border-slate-300 px-2 py-1 text-[11px] bg-white" />
-            <button type="button" data-consume-prod="${p.id}" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold shrink-0">
-              Consumir
-            </button>
-          </div>
-        </div>
-      `;
-    }).join('');
-
-    const wearables = state.products.filter((p) => p.mode === 'DESGASTE_USO');
-    document.getElementById('wearables-list').innerHTML = wearables.length
-      ? wearables.map((w) => {
-          const cpw = Math.round((w.purchasePrice || 0) / Math.max(1, w.usesCount || 1));
-          const isRep = w.status === 'REEMPLAZAR';
-          return `
-            <div class="border border-slate-200 rounded-xl p-3 space-y-2">
-              <div class="flex justify-between items-start gap-2">
-                <div>
-                  <div class="font-bold text-xs text-slate-800">${w.name}</div>
-                  <div class="text-[10px] text-slate-500">${w.store} (${fmtCLP(w.purchasePrice)}) · ${w.usesCount} usos</div>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <span class="text-[11px] font-extrabold px-2 py-1 rounded-lg ${isRep ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800'}">
-                    ${fmtCLP(cpw)}/uso
-                  </span>
-                  <button type="button" data-edit-prod="${w.id}" title="Editar" class="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-bold text-[11px]">✎</button>
-                  <button type="button" data-del-prod="${w.id}" title="Borrar" class="bg-rose-50 text-rose-600 px-2 py-1 rounded-lg font-bold text-[11px]">🗑</button>
-                </div>
-              </div>
-              <div class="flex gap-2">
-                <button type="button" data-wear-use="${w.id}" class="flex-1 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-bold">
-                  +1 Uso
-                </button>
-                <button type="button" data-wear-rep="${w.id}" class="py-1.5 px-3 rounded-lg text-xs font-bold border ${isRep ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-700 border-slate-300'}">
-                  ${isRep ? 'En Lista' : 'Reemplazar'}
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('')
-      : '<div class="text-xs text-slate-400">Sin artículos por uso registrados.</div>';
-
-    renderCalendarSection(state);
-  }
-
-  function bindEvents() {
-    ensureCalendarTabAndSection();
-    ensureQuantityAndDateInRegister();
-    ensureEditModals();
-    ensurePurchaseExtras();
-    ensureGoogleMapsSettingsCard();
-    ensureInvestCategoryOption();
-
-    document.querySelectorAll('[data-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => store.setEntityFilter(btn.getAttribute('data-filter')));
-    });
-    document.querySelectorAll('[data-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
-    });
-    document.querySelectorAll('[data-txmode]').forEach((btn) => {
-      btn.addEventListener('click', () => setTxMode(btn.getAttribute('data-txmode')));
-    });
-
-    document.getElementById('btn-open-new-account').addEventListener('click', () => toggleModal('modal-new-account', true));
-    document.getElementById('btn-close-new-account').addEventListener('click', () => toggleModal('modal-new-account', false));
-    document.getElementById('btn-save-new-account').addEventListener('click', () => {
-      const res = finance.createAccount(
-        document.getElementById('new-acc-name').value,
-        document.getElementById('new-acc-entity').value,
-        document.getElementById('new-acc-balance').value
-      );
-      if (!res.ok) return showNotice(res.message, true);
-      document.getElementById('new-acc-name').value = '';
-      toggleModal('modal-new-account', false);
-      showNotice('Cuenta creada.');
-    });
-
-    document.getElementById('accounts-list').addEventListener('click', (e) => {
-      const editBtn = e.target.closest('[data-edit-acc]');
-      if (editBtn) return openEditAccountModal(editBtn.getAttribute('data-edit-acc'));
-
-      const delBtn = e.target.closest('[data-del-acc]');
-      if (delBtn) {
-        const id = delBtn.getAttribute('data-del-acc');
-        const res = finance.deleteAccount(id);
-        if (!res.ok) {
-          showNotice(res.message, true);
-        } else {
-          showNotice('Cuenta eliminada.');
-        }
-      }
-    });
-
-    document.getElementById('btn-cal-prev').addEventListener('click', () => {
-      calMonth -= 1;
-      if (calMonth < 0) {
-        calMonth = 11;
-        calYear -= 1;
-      }
-      renderAll();
-    });
-
-    document.getElementById('btn-cal-next').addEventListener('click', () => {
-      calMonth += 1;
-      if (calMonth > 11) {
-        calMonth = 0;
-        calYear += 1;
-      }
-      renderAll();
-    });
-
-    document.getElementById('cal-days-grid').addEventListener('click', (e) => {
-      const dayBtn = e.target.closest('[data-cal-day]');
-      if (!dayBtn) return;
-      selectedDate = dayBtn.getAttribute('data-cal-day');
-      syncRegisterDates(selectedDate);
-      renderAll();
-    });
-
-    document.getElementById('btn-cal-go-register').addEventListener('click', () => {
-      syncRegisterDates(selectedDate);
-      switchTab('registrar');
-    });
-
-    document.getElementById('transactions-list').addEventListener('click', (e) => {
-      const recBtn = e.target.closest('[data-view-receipt]');
-      if (recBtn) openReceiptPreview(recBtn.getAttribute('data-view-receipt'));
-    });
-
-    document.getElementById('btn-close-receipt-preview').addEventListener('click', () => toggleModal('modal-receipt-preview', false));
-
-    document.getElementById('btn-close-edit-account').addEventListener('click', () => {
-      editingAccountId = null;
-      toggleModal('modal-edit-account', false);
-    });
-
-    document.getElementById('btn-save-edit-account').addEventListener('click', () => {
-      if (!editingAccountId) return;
-      const res = finance.updateAccount(
-        editingAccountId,
-        document.getElementById('edit-acc-name').value,
-        document.getElementById('edit-acc-entity').value,
-        document.getElementById('edit-acc-balance').value
-      );
-      if (!res.ok) return showNotice(res.message, true);
-      editingAccountId = null;
-      toggleModal('modal-edit-account', false);
-      showNotice('Cuenta actualizada.');
-    });
-
-    document.getElementById('btn-close-edit-product').addEventListener('click', () => {
-      editingProductId = null;
-      toggleModal('modal-edit-product', false);
-    });
-
-    document.getElementById('btn-save-edit-product').addEventListener('click', () => {
-      if (!editingProductId) return;
-      const prod = store.getState().products.find((p) => p.id === editingProductId);
-      if (!prod) return;
-
-      const patch = { name: document.getElementById('edit-prod-name').value };
-      if (prod.mode === 'DESGASTE_USO') {
-        patch.purchasePrice = document.getElementById('edit-prod-price').value;
-        patch.usesCount = document.getElementById('edit-prod-uses').value;
-      } else {
-        patch.stockCurrent = document.getElementById('edit-prod-stock').value;
-        patch.stockMin = document.getElementById('edit-prod-min').value;
-        patch.dailyRate = document.getElementById('edit-prod-rate').value;
-      }
-
-      const res = inventory.updateProduct(editingProductId, patch);
-      if (!res.ok) return showNotice(res.message, true);
-      editingProductId = null;
-      toggleModal('modal-edit-product', false);
-      showNotice('Producto actualizado.');
-    });
-
-    ['shop-store', 'item-name', 'item-price', 'item-content', 'item-qty'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.addEventListener('input', updateAdvisor);
-    });
-    document.getElementById('item-unit').addEventListener('change', updateAdvisor);
-    document.getElementById('item-mode').addEventListener('change', toggleItemFields);
-    document.getElementById('shop-season').addEventListener('change', updateAdvisor);
-
-    ['shop-subtotal', 'shop-discount'].forEach((id) => {
-      document.getElementById(id).addEventListener('input', renderCart);
-    });
-
-    const handleReceiptSelect = async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file || !geoReceipt) return;
-      const parsed = await geoReceipt.readReceiptFile(file);
-      currentReceipt = parsed;
-      document.getElementById('receipt-file-status').textContent = parsed ? `📎 ${parsed.name}` : '';
-    };
-
-    document.getElementById('receipt-camera-input').addEventListener('change', handleReceiptSelect);
-    document.getElementById('receipt-file-input').addEventListener('change', handleReceiptSelect);
-
-    document.getElementById('btn-locate-store').addEventListener('click', async () => {
-      const statusEl = document.getElementById('shop-geo-label');
-      const apiKey = localStorage.getItem(GMAPS_KEY_STORAGE);
-      if (!geoReceipt) return;
-      if (!apiKey) {
-        statusEl.textContent = 'Configura tu clave de Google Maps en la pestaña Tema/App.';
-        statusEl.classList.remove('hidden');
-        return;
-      }
-      statusEl.textContent = 'Obteniendo ubicación...';
-      statusEl.classList.remove('hidden');
-      try {
-        const geo = await geoReceipt.geocodeCurrentLocation(apiKey);
-        currentGeo = geo;
-        statusEl.textContent = `📍 ${geo.address}`;
-      } catch (err) {
-        statusEl.textContent = `⚠️ ${err.message}`;
-      }
-    });
-
-    document.getElementById('btn-save-gmaps-key').addEventListener('click', () => {
-      const key = document.getElementById('gmaps-key-input').value.trim();
-      if (!key) return showNotice('Ingresa una clave válida de Google Maps', true);
-      localStorage.setItem(GMAPS_KEY_STORAGE, key);
-      document.getElementById('gmaps-key-status').textContent = '✅ Clave de Google Maps guardada.';
-      if (geoReceipt) geoReceipt.loadGoogleMapsScript(key).catch(() => {});
-    });
-
-    document.getElementById('btn-add-cart-item').addEventListener('click', () => {
-      const mode = document.getElementById('item-mode').value;
-      const name = document.getElementById('item-name').value.trim();
-      const qtyEl = document.getElementById('item-qty');
-      const quantity = qtyEl ? Math.max(1, Number(qtyEl.value) || 1) : 1;
-      const price = Number(document.getElementById('item-price').value);
-      const netContent = mode === 'CONSUMO_RECURRENTE' ? (Number(document.getElementById('item-content').value) || 1) : 1;
-      const unit = mode === 'CONSUMO_RECURRENTE' ? document.getElementById('item-unit').value : 'un';
-      if (!name || price <= 0) return showNotice('Ingresa nombre y precio válido', true);
-      currentCart.push({ mode, name, quantity, price, netContent, unit });
-      document.getElementById('item-name').value = '';
-      document.getElementById('item-price').value = '';
-      if (qtyEl) qtyEl.value = '1';
-      document.getElementById('live-price-advisor').classList.add('hidden');
-      renderCart();
-    });
-
-    document.getElementById('cart-items-list').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-remove-cart]');
-      if (!btn) return;
-      currentCart.splice(Number(btn.getAttribute('data-remove-cart')), 1);
-      renderCart();
-    });
-
-    document.getElementById('btn-save-purchase').addEventListener('click', () => {
-      const subVal = document.getElementById('shop-subtotal').value;
-      const discVal = document.getElementById('shop-discount').value;
-      const seasonVal = document.getElementById('shop-season').value;
-      const dateVal = document.getElementById('shop-date').value;
-
-      const res = inventory.recordPurchase(
-        document.getElementById('shop-account').value,
-        document.getElementById('shop-store').value,
-        currentCart,
-        {
-          date: dateVal,
-          subtotal: subVal !== '' ? Number(subVal) : undefined,
-          discount: Number(discVal) || 0,
-          season: seasonVal,
-          geo: currentGeo,
-          receipt: currentReceipt
-        }
-      );
-      if (!res.ok) return showNotice(res.message, true);
-
-      if (dateVal) selectedDate = dateVal;
-      currentCart = [];
-      currentReceipt = null;
-      currentGeo = null;
-      document.getElementById('shop-subtotal').value = '';
-      document.getElementById('shop-discount').value = '0';
-      document.getElementById('receipt-file-status').textContent = '';
-      document.getElementById('shop-geo-label').classList.add('hidden');
-      document.getElementById('shop-geo-label').textContent = '';
-      renderCart();
-      switchTab('cuentas');
-      showNotice('Compra guardada.');
-    });
-
-    document.getElementById('btn-save-expense').addEventListener('click', () => {
-      const dateVal = document.getElementById('quick-exp-date').value;
-      const res = finance.addSimpleTransaction(
-        'GASTO',
-        document.getElementById('quick-exp-account').value,
-        document.getElementById('quick-exp-category').value,
-        document.getElementById('quick-exp-amount').value,
-        document.getElementById('quick-exp-note').value,
-        dateVal
-      );
-      if (!res.ok) return showNotice(res.message, true);
-      if (dateVal) selectedDate = dateVal;
-      document.getElementById('quick-exp-amount').value = '';
-      document.getElementById('quick-exp-note').value = '';
-      switchTab('cuentas');
-      showNotice('Gasto registrado.');
-    });
-
-    document.getElementById('btn-save-income').addEventListener('click', () => {
-      const dateVal = document.getElementById('inc-date').value;
-      const res = finance.addSimpleTransaction(
-        'INGRESO',
-        document.getElementById('inc-account').value,
-        document.getElementById('inc-category').value,
-        document.getElementById('inc-amount').value,
-        document.getElementById('inc-note').value,
-        dateVal
-      );
-      if (!res.ok) return showNotice(res.message, true);
-      if (dateVal) selectedDate = dateVal;
-      document.getElementById('inc-amount').value = '';
-      document.getElementById('inc-note').value = '';
-      switchTab('cuentas');
-      showNotice('Ingreso registrado.');
-    });
-
-    document.getElementById('btn-execute-transfer').addEventListener('click', () => {
-      const dateVal = document.getElementById('trf-date').value;
-      const res = finance.transferBetweenAccounts(
-        document.getElementById('trf-from').value,
-        document.getElementById('trf-to').value,
-        document.getElementById('trf-amount').value,
-        document.getElementById('trf-note').value,
-        dateVal
-      );
-      if (!res.ok) return showNotice(res.message, true);
-      if (dateVal) selectedDate = dateVal;
-      document.getElementById('trf-amount').value = '';
-      document.getElementById('trf-note').value = '';
-      switchTab('cuentas');
-      showNotice('Transferencia realizada.');
-    });
-
-    document.getElementById('pantry-stock-list').addEventListener('click', (e) => {
-      const consumeBtn = e.target.closest('[data-consume-prod]');
-      if (consumeBtn) {
-        const prodId = consumeBtn.getAttribute('data-consume-prod');
-        const qtyInput = document.getElementById('consume-qty-' + prodId);
-        const dateInput = document.getElementById('consume-date-' + prodId);
-        const res = inventory.consumeProduct(
-          prodId,
-          qtyInput ? qtyInput.value : 1,
-          dateInput ? dateInput.value : selectedDate
-        );
-        if (!res.ok) return showNotice(res.message, true);
-        return showNotice('Consumo descontado del stock.');
-      }
-
-      const simBtn = e.target.closest('[data-sim-prod]');
-      if (simBtn) return inventory.simulateDay(simBtn.getAttribute('data-sim-prod'));
-
-      const editBtn = e.target.closest('[data-edit-prod]');
-      if (editBtn) return openEditProductModal(editBtn.getAttribute('data-edit-prod'));
-
-      const delBtn = e.target.closest('[data-del-prod]');
-      if (delBtn) {
-        inventory.deleteProduct(delBtn.getAttribute('data-del-prod'));
-        showNotice('Producto eliminado.');
-      }
-    });
-
-    document.getElementById('wearables-list').addEventListener('click', (e) => {
-      const useBtn = e.target.closest('[data-wear-use]');
-      if (useBtn) return inventory.addWearUse(useBtn.getAttribute('data-wear-use'));
-
-      const repBtn = e.target.closest('[data-wear-rep]');
-      if (repBtn) return inventory.toggleWearReplace(repBtn.getAttribute('data-wear-rep'));
-
-      const editBtn = e.target.closest('[data-edit-prod]');
-      if (editBtn) return openEditProductModal(editBtn.getAttribute('data-edit-prod'));
-
-      const delBtn = e.target.closest('[data-del-prod]');
-      if (delBtn) {
-        inventory.deleteProduct(delBtn.getAttribute('data-del-prod'));
-        showNotice('Artículo eliminado.');
-      }
-    });
-
-    document.querySelectorAll('.theme-btn').forEach((btn) => {
-      btn.addEventListener('click', () => store.setTheme(btn.getAttribute('data-theme')));
-    });
-
-    document.querySelectorAll('.preset-emoji-btn').forEach((btn) => {
-      btn.addEventListener('click', () => store.setIcon({ type: 'EMOJI', value: btn.getAttribute('data-emoji') }));
-    });
-
-    document.getElementById('icon-upload-input').addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => store.setIcon({ type: 'IMAGE', value: ev.target.result });
-      reader.readAsDataURL(file);
-    });
-
-    document.getElementById('wallet-csv-input').addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const count = finance.importWalletCSVText(ev.target.result);
-        document.getElementById('csv-import-feedback').textContent = `✅ ${count} movimientos importados.`;
-      };
-      reader.readAsText(file);
-    });
-
-    document.getElementById('btn-save-fb').addEventListener('click', () => {
-      try {
-        const cfg = JSON.parse(document.getElementById('firebase-config-input').value.trim());
-        localStorage.setItem('smartfinanzas_fb_cfg', JSON.stringify(cfg));
-        if (typeof window.__initFirebase === 'function') {
-          window.__initFirebase(cfg);
-          showNotice('Configuración guardada y conectando a Firebase.');
-        } else {
-          showNotice('Configuración guardada localmente.');
-        }
-      } catch (_) {
-        showNotice('JSON inválido.', true);
-      }
-    });
-
-    document.getElementById('btn-login-google').addEventListener('click', () => {
-      if (typeof window.__googleLogin === 'function') {
-        window.__googleLogin();
-      } else {
-        showNotice('Guarda primero tu firebaseConfig.', true);
-      }
-    });
-
-    document.addEventListener('app:state-changed', renderAll);
-  }
-
-  window.AppModules.ui = {
-    init: () => {
-      store.initVisuals();
-      bindEvents();
-      setTxMode(activeTxMode);
-      switchTab(activeTab);
-      renderAll();
-      const savedKey = localStorage.getItem(GMAPS_KEY_STORAGE);
-      if (savedKey && geoReceipt) {
-        geoReceipt.loadGoogleMapsScript(savedKey).catch(() => {});
-      }
-    }
-  };
-})();
+      const pct = Math.min(100, Math.round((p.stockCurrent / p.netContent) * 100
