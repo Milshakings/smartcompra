@@ -123,6 +123,45 @@
     } catch (_) {}
   }
 
+  function renderReceiptDraftPreview() {
+    const statusEl = $('receipt-file-status');
+    const previewWrap = $('receipt-draft-preview');
+    if (!statusEl || !previewWrap) return;
+
+    if (!currentReceipt) {
+      statusEl.textContent = '';
+      previewWrap.innerHTML = '';
+      previewWrap.classList.add('hidden');
+      return;
+    }
+
+    statusEl.textContent = `📎 ${currentReceipt.name || 'Boleta adjunta'}`;
+    previewWrap.classList.remove('hidden');
+
+    if (currentReceipt.dataUrl) {
+      previewWrap.innerHTML = `
+        <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-white p-1.5">
+          <img src="${currentReceipt.dataUrl}" alt="Vista previa boleta" class="w-full max-h-44 object-contain rounded-lg bg-slate-100" />
+          <div class="flex items-center justify-between pt-1.5 px-1 text-[11px]">
+            <span class="text-slate-600 font-semibold truncate">${currentReceipt.name || 'Foto de boleta'}</span>
+            <button type="button" id="btn-remove-draft-receipt" class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">
+              ✕ Quitar
+            </button>
+          </div>
+        </div>
+      `;
+    } else {
+      previewWrap.innerHTML = `
+        <div class="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
+          <span class="font-semibold text-slate-700 truncate">📄 ${currentReceipt.name || 'Documento adjunto'}</span>
+          <button type="button" id="btn-remove-draft-receipt" class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">
+            ✕ Quitar
+          </button>
+        </div>
+      `;
+    }
+  }
+
   function savePurchaseDraft() {
     try {
       const draft = {
@@ -158,12 +197,14 @@
     if ($('item-name')) $('item-name').value = '';
     if ($('item-price')) $('item-price').value = '';
     if ($('item-qty')) $('item-qty').value = '1';
+    if ($('receipt-camera-input')) $('receipt-camera-input').value = '';
+    if ($('receipt-file-input')) $('receipt-file-input').value = '';
     if ($('shop-geo-label')) {
       $('shop-geo-label').textContent = '';
       $('shop-geo-label').classList.add('hidden');
     }
-    if ($('receipt-file-status')) $('receipt-file-status').textContent = '';
     if ($('live-price-advisor')) $('live-price-advisor').classList.add('hidden');
+    renderReceiptDraftPreview();
     try {
       localStorage.removeItem(PURCHASE_DRAFT_KEY);
     } catch (_) {}
@@ -203,9 +244,7 @@
         geoEl.textContent = `📍 ${currentGeo.address}`;
         geoEl.classList.remove('hidden');
       }
-      if (currentReceipt && $('receipt-file-status')) {
-        $('receipt-file-status').textContent = `📎 ${currentReceipt.name || 'Boleta adjunta'}`;
-      }
+      renderReceiptDraftPreview();
 
       if (d.activeTab) activeTab = d.activeTab;
       if (d.activeTxMode) activeTxMode = d.activeTxMode;
@@ -263,6 +302,40 @@
         ],
         consumptionLog: []
       });
+    }
+  }
+
+  function applyProductConsumption(prodId, amountToConsume, consumeDate) {
+    if (!store) return;
+    const st = store.getState();
+    const prod = (st.products || []).find((p) => String(p.id) === String(prodId));
+    if (!prod) return;
+
+    const current = Math.max(0, Number(prod.stockCurrent || 0));
+    if (current <= 0) {
+      showNotice(`${prod.name} ya está en 0${prod.unit}.`, true);
+      return;
+    }
+
+    const used = Math.min(current, Math.max(0.01, Number(amountToConsume) || 0));
+    const roundedUsed = Math.round(used * 100) / 100;
+    const nextStock = Math.max(0, Math.round((current - roundedUsed) * 100) / 100);
+    const logDate = consumeDate || selectedDate || new Date().toISOString().split('T')[0];
+
+    prod.stockCurrent = nextStock;
+    prod.consumptionLog = Array.isArray(prod.consumptionLog) ? prod.consumptionLog : [];
+    prod.consumptionLog.unshift({
+      amount: roundedUsed,
+      date: logDate
+    });
+
+    store.commit();
+    renderAll();
+
+    if (nextStock === 0) {
+      showNotice(`✅ ${prod.name} terminado (pasó a Lista de Reposición).`);
+    } else {
+      showNotice(`Consumido -${roundedUsed}${prod.unit} de ${prod.name} (queda ${nextStock}${prod.unit}).`);
     }
   }
 
@@ -529,6 +602,7 @@
           </label>
         </div>
         <div id="receipt-file-status" class="text-[11px] text-slate-500"></div>
+        <div id="receipt-draft-preview" class="hidden pt-1"></div>
       </div>
     `;
 
@@ -650,9 +724,10 @@
       const btn = $('mode-' + m);
       if (form) form.classList.toggle('hidden', m !== activeTxMode);
       if (btn) {
-        btn.className = (m === activeTxMode)
-          ? 'py-2 px-2 rounded-xl btn-accent text-center'
-          : 'py-2 px-2 rounded-xl text-slate-600 text-center';
+        btn.className =
+          m === activeTxMode
+            ? 'py-2 px-2 rounded-xl btn-accent text-center'
+            : 'py-2 px-2 rounded-xl text-slate-600 text-center';
       }
     });
     savePurchaseDraft();
@@ -973,7 +1048,7 @@
           const color = isTrf ? 'text-indigo-600' : isInc ? 'text-emerald-600' : 'text-rose-600';
           const sign = isTrf ? '🔄 ' : isInc ? '+' : '-';
           const receiptBtn = t.receipt
-            ? `<button type="button" data-view-receipt="${t.id}" class="mt-1 inline-block text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">🧾 Boleta</button>`
+            ? `<button type="button" data-view-receipt="${t.id}" class="mt-1 inline-flex items-center gap-1 text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">🧾 Ver Boleta</button>`
             : '';
           return `
           <div class="py-2 flex items-center justify-between text-xs gap-2">
@@ -1007,14 +1082,14 @@
         : '<div>Registra más compras recurrentes para sugerir compras por mayor.</div>';
     }
 
-    const lowStock = recurrents.filter((p) => p.stockCurrent <= p.stockMin);
+    const lowStock = recurrents.filter((p) => Number(p.stockCurrent || 0) <= Number(p.stockMin || 0));
     const replaceWear = products.filter((p) => p.mode === 'DESGASTE_USO' && p.status === 'REEMPLAZAR');
     const smartItems = [
       ...lowStock.map((p) => {
         const best = (p.priceHistory || []).slice().sort((a, b) => a.unitPrice - b.unitPrice)[0];
         return {
           name: p.name,
-          reason: `Queda ${p.stockCurrent}${p.unit}`,
+          reason: Number(p.stockCurrent || 0) <= 0 ? 'Agotado' : `Queda ${p.stockCurrent}${p.unit}`,
           bestStore: best ? `Mejor: ${best.store}` : 'Sin historial'
         };
       }),
@@ -1048,42 +1123,61 @@
       $('pantry-stock-list').innerHTML = recurrents.length
         ? recurrents
             .map((p) => {
-              const pct = Math.min(100, Math.round((p.stockCurrent / Math.max(1, p.netContent)) * 100));
-              const daysLeft = p.dailyRate ? Math.floor(p.stockCurrent / p.dailyRate) : '?';
+              const current = Math.max(0, Number(p.stockCurrent || 0));
+              const total = Math.max(1, Number(p.netContent || current || 1));
+              const pct = Math.min(100, Math.round((current / total) * 100));
               const barColor = pct <= 25 ? 'bg-rose-500' : pct <= 50 ? 'bg-amber-500' : 'bg-emerald-500';
-              const defaultConsume = p.dailyRate || (p.unit === 'un' ? 1 : 100);
+              const stepQty = p.unit === 'un' ? 1 : (p.dailyRate || 100);
+              const halfQty = current > 0 ? Math.max(0.1, Math.round((current / 2) * 10) / 10) : 0;
               const lastLog =
                 p.consumptionLog && p.consumptionLog[0]
-                  ? `Último: -${p.consumptionLog[0].amount}${p.unit} (${p.consumptionLog[0].date})`
+                  ? `Último uso: -${p.consumptionLog[0].amount}${p.unit} (${p.consumptionLog[0].date})`
                   : '';
 
               return `
-          <div class="border border-slate-100 rounded-xl p-2.5 bg-slate-50/60 space-y-2">
-            <div class="flex justify-between items-center text-xs gap-2">
+          <div class="border border-slate-200 rounded-xl p-3 bg-white space-y-2.5">
+            <div class="flex justify-between items-start text-xs gap-2">
               <div class="min-w-0">
-                <span class="font-bold text-slate-800">${p.name}</span>
-                <span class="text-[11px] text-slate-500 block">${p.stockCurrent}/${p.netContent}${p.unit} · ~${daysLeft} días</span>
-                ${lastLog ? `<span class="text-[10px] text-slate-400 block">${lastLog}</span>` : ''}
+                <div class="font-extrabold text-slate-900 text-sm truncate">${p.name}</div>
+                <div class="text-xs font-semibold text-slate-600 mt-0.5">
+                  Disponible: <span class="text-slate-900 font-bold">${current} ${p.unit}</span>
+                  <span class="text-slate-400">de ${total} ${p.unit} (${pct}%)</span>
+                </div>
+                ${lastLog ? `<span class="text-[10px] text-slate-400 block mt-0.5">${lastLog}</span>` : ''}
               </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <button type="button" data-sim-prod="${p.id}" class="bg-white border border-slate-300 px-2 py-1 rounded-lg font-bold text-[11px]">-1 día</button>
+              <div class="flex items-center gap-1 shrink-0">
                 <button type="button" data-edit-prod="${p.id}" title="Editar producto" class="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-bold text-[11px]">✎</button>
                 <button type="button" data-del-prod="${p.id}" title="Borrar producto" class="bg-rose-50 text-rose-600 px-2 py-1 rounded-lg font-bold text-[11px]">🗑</button>
               </div>
             </div>
 
-            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-              <div class="${barColor} h-full rounded-full" style="width: ${pct}%"></div>
+            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div class="${barColor} h-full rounded-full transition-all" style="width: ${pct}%"></div>
             </div>
 
-            <div class="flex items-center gap-1.5 pt-1">
-              <input type="number" id="consume-qty-${p.id}" value="${defaultConsume}" min="0.1" step="any" class="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white" />
-              <span class="text-[11px] text-slate-500 font-semibold">${p.unit}</span>
-              <input type="date" id="consume-date-${p.id}" value="${selectedDate}" class="flex-1 rounded-lg border border-slate-300 px-2 py-1 text-[11px] bg-white" />
-              <button type="button" data-consume-prod="${p.id}" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold shrink-0">
-                Consumir
+            <div class="grid grid-cols-3 gap-1.5 pt-0.5">
+              <button type="button" data-quick-consume="${p.id}" data-amount="${stepQty}" class="py-1.5 px-2 rounded-lg bg-slate-900 text-white text-[11px] font-bold text-center">
+                Usar ${stepQty}${p.unit}
+              </button>
+              <button type="button" data-quick-consume="${p.id}" data-amount="${halfQty}" class="py-1.5 px-2 rounded-lg bg-slate-100 text-slate-800 border border-slate-300 text-[11px] font-bold text-center">
+                Usar Mitad
+              </button>
+              <button type="button" data-quick-consume="${p.id}" data-amount="${current}" class="py-1.5 px-2 rounded-lg bg-amber-50 text-amber-900 border border-amber-300 text-[11px] font-bold text-center">
+                Terminar Todo
               </button>
             </div>
+
+            <details class="text-[11px] text-slate-500">
+              <summary class="cursor-pointer font-semibold text-slate-600 select-none">Elegir cantidad o fecha exacta</summary>
+              <div class="flex items-center gap-1.5 pt-2">
+                <input type="number" id="consume-qty-${p.id}" value="${stepQty}" min="0.1" step="any" class="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white text-slate-900" />
+                <span class="text-[11px] text-slate-500 font-semibold">${p.unit}</span>
+                <input type="date" id="consume-date-${p.id}" value="${selectedDate}" class="flex-1 rounded-lg border border-slate-300 px-2 py-1 text-[11px] bg-white text-slate-900" />
+                <button type="button" data-consume-prod="${p.id}" class="px-2.5 py-1 rounded-lg btn-accent text-[11px] font-bold shrink-0">
+                  Aplicar
+                </button>
+              </div>
+            </details>
           </div>
         `;
             })
@@ -1298,19 +1392,45 @@
     });
 
     const handleReceiptSelect = async (e) => {
-      savePurchaseDraft();
       const file = e.target.files && e.target.files[0];
-      if (!file || !geoReceipt) return;
-      const parsed = await geoReceipt.readReceiptFile(file);
-      currentReceipt = parsed;
-      if ($('receipt-file-status')) {
-        $('receipt-file-status').textContent = `📎 ${parsed?.name || 'Boleta adjunta'}`;
+      if (!file) return;
+
+      if (geoReceipt && typeof geoReceipt.readReceiptFile === 'function') {
+        const parsed = await geoReceipt.readReceiptFile(file);
+        currentReceipt = parsed;
+        renderReceiptDraftPreview();
+        savePurchaseDraft();
+        showNotice('Foto/archivo de boleta cargado.');
+      } else {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          currentReceipt = {
+            name: file.name,
+            mimeType: file.type,
+            size: file.size,
+            dataUrl: file.type && file.type.startsWith('image/') ? ev.target?.result : null
+          };
+          renderReceiptDraftPreview();
+          savePurchaseDraft();
+          showNotice('Foto/archivo de boleta cargado.');
+        };
+        reader.readAsDataURL(file);
       }
-      savePurchaseDraft();
     };
 
     on('receipt-camera-input', 'change', handleReceiptSelect);
     on('receipt-file-input', 'change', handleReceiptSelect);
+
+    on('receipt-draft-preview', 'click', (e) => {
+      const rmBtn = e.target.closest('#btn-remove-draft-receipt');
+      if (!rmBtn) return;
+      currentReceipt = null;
+      if ($('receipt-camera-input')) $('receipt-camera-input').value = '';
+      if ($('receipt-file-input')) $('receipt-file-input').value = '';
+      renderReceiptDraftPreview();
+      savePurchaseDraft();
+      showNotice('Boleta quitada.');
+    });
 
     on('btn-locate-store', 'click', async () => {
       if (!geoReceipt) return showNotice('Módulo de geolocalización no disponible.', true);
@@ -1530,26 +1650,37 @@
     });
 
     on('pantry-stock-list', 'click', (e) => {
-      if (!inventory) return;
-      const simBtn = e.target.closest('[data-sim-prod]');
-      if (simBtn && typeof inventory.simulateOneDay === 'function') {
-        inventory.simulateOneDay(simBtn.getAttribute('data-sim-prod'));
+      const quickBtn = e.target.closest('[data-quick-consume]');
+      if (quickBtn) {
+        const pid = quickBtn.getAttribute('data-quick-consume');
+        const amount = Number(quickBtn.getAttribute('data-amount') || 0);
+        applyProductConsumption(pid, amount, selectedDate);
         return;
       }
+
       const consumeBtn = e.target.closest('[data-consume-prod]');
-      if (consumeBtn && typeof inventory.consumeProduct === 'function') {
+      if (consumeBtn) {
         const pid = consumeBtn.getAttribute('data-consume-prod');
         const qty = Number($(`consume-qty-${pid}`)?.value || 0);
         const cDate = $(`consume-date-${pid}`)?.value || selectedDate;
-        inventory.consumeProduct(pid, qty, cDate);
+        applyProductConsumption(pid, qty, cDate);
         return;
       }
+
       const editBtn = e.target.closest('[data-edit-prod]');
       if (editBtn) return openEditProductModal(editBtn.getAttribute('data-edit-prod'));
 
       const delBtn = e.target.closest('[data-del-prod]');
-      if (delBtn && typeof inventory.deleteProduct === 'function') {
-        inventory.deleteProduct(delBtn.getAttribute('data-del-prod'));
+      if (delBtn) {
+        const pid = delBtn.getAttribute('data-del-prod');
+        if (inventory && typeof inventory.deleteProduct === 'function') {
+          inventory.deleteProduct(pid);
+        } else if (store) {
+          const st = store.getState();
+          st.products = (st.products || []).filter((p) => String(p.id) !== String(pid));
+          store.commit();
+        }
+        renderAll();
         showNotice('Producto eliminado.');
       }
     });
