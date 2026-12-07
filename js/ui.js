@@ -37,6 +37,62 @@
     }, 2600);
   }
 
+  function ensureQuantityAndDateInRegister() {
+    const purchaseForm = document.getElementById('form-COMPRA_DETALLADA');
+    if (purchaseForm && !document.getElementById('shop-date')) {
+      const storeInput = document.getElementById('shop-store');
+      if (storeInput && storeInput.parentElement) {
+        const dateWrap = document.createElement('div');
+        dateWrap.innerHTML = `
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha de Compra</label>
+          <input type="date" id="shop-date" value="${selectedDate}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
+        `;
+        storeInput.parentElement.parentElement.appendChild(dateWrap);
+      }
+    }
+
+    const priceInput = document.getElementById('item-price');
+    if (priceInput && !document.getElementById('item-qty')) {
+      const grid = priceInput.closest('.grid');
+      if (grid) {
+        grid.className = 'grid grid-cols-2 gap-2';
+        const qtyWrap = document.createElement('div');
+        qtyWrap.innerHTML = `
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Cantidad (un/cajas)</label>
+          <input type="number" id="item-qty" value="1" min="1" step="1" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+        `;
+        grid.insertBefore(qtyWrap, priceInput.parentElement);
+
+        const contentLabel = document.querySelector('#field-net-content label');
+        if (contentLabel) contentLabel.textContent = 'Contenido c/u';
+      }
+    }
+
+    [
+      { formId: 'form-GASTO_RAPIDO', inputId: 'quick-exp-date', btnId: 'btn-save-expense' },
+      { formId: 'form-INGRESO', inputId: 'inc-date', btnId: 'btn-save-income' },
+      { formId: 'form-TRANSFERENCIA', inputId: 'trf-date', btnId: 'btn-execute-transfer' }
+    ].forEach(({ formId, inputId, btnId }) => {
+      const form = document.getElementById(formId);
+      const saveBtn = document.getElementById(btnId);
+      if (form && saveBtn && !document.getElementById(inputId)) {
+        const wrap = document.createElement('div');
+        wrap.innerHTML = `
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha del Movimiento</label>
+          <input type="date" id="${inputId}" value="${selectedDate}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
+        `;
+        form.insertBefore(wrap, saveBtn);
+      }
+    });
+  }
+
+  function syncRegisterDates(isoDate) {
+    ['shop-date', 'quick-exp-date', 'inc-date', 'trf-date'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = isoDate;
+    });
+  }
+
   function ensureCalendarTabAndSection() {
     const navGrid = document.querySelector('nav .grid');
     if (navGrid && !document.getElementById('nav-calendario')) {
@@ -72,60 +128,25 @@
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3">
           <div class="flex items-center justify-between border-b border-slate-100 pb-2">
             <div>
-              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Registro del Día</h3>
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Movimientos del Día</h3>
               <p id="cal-selected-date-label" class="text-[11px] font-semibold text-slate-500"></p>
             </div>
-            <span id="cal-day-expense-badge" class="text-xs font-extrabold text-rose-600">-$0</span>
-          </div>
-
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Fecha (Retroactiva)</label>
-              <input type="date" id="retro-tx-date" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white" />
-            </div>
-            <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tipo</label>
-              <select id="retro-tx-type" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white font-semibold">
-                <option value="GASTO">💸 Gasto</option>
-                <option value="INGRESO">💰 Ingreso</option>
-              </select>
+            <div class="flex items-center gap-2">
+              <span id="cal-day-expense-badge" class="text-xs font-extrabold text-rose-600">-$0</span>
+              <button type="button" id="btn-cal-go-register" class="px-2.5 py-1 rounded-lg btn-accent text-[11px] font-bold">
+                + Registrar
+              </button>
             </div>
           </div>
+          <div id="cal-day-tx-list" class="divide-y divide-slate-100"></div>
+        </div>
 
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Cuenta</label>
-              <select id="retro-tx-account" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white"></select>
-            </div>
-            <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Categoría</label>
-              <select id="retro-tx-category" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white">
-                <option value="Alimentación">🍽️ Alimentación</option>
-                <option value="Transporte">🚇 Transporte</option>
-                <option value="Servicios">💡 Servicios</option>
-                <option value="Invertir en Bolsa">📈 Invertir en Bolsa</option>
-                <option value="Operación Empresa">🏢 Operación Empresa</option>
-                <option value="Otros">📌 Otros</option>
-              </select>
-            </div>
+        <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3">
+          <div class="border-b border-slate-100 pb-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">📊 Totales y Comparación Temporal</h3>
+            <p id="cal-comp-subtitle" class="text-[11px] text-slate-500"></p>
           </div>
-
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Monto ($)</label>
-              <input type="number" id="retro-tx-amount" placeholder="5000" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
-            </div>
-            <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Detalle</label>
-              <input type="text" id="retro-tx-note" placeholder="Ej. Almuerzo o compra pasada" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
-            </div>
-          </div>
-
-          <button type="button" id="btn-save-retro-tx" class="w-full py-2 btn-accent rounded-xl text-xs font-extrabold">
-            Guardar Movimiento en Fecha
-          </button>
-
-          <div id="cal-day-tx-list" class="divide-y divide-slate-100 pt-1"></div>
+          <div id="cal-comparative-cards" class="space-y-2.5"></div>
         </div>
       `;
       const cloudSec = document.getElementById('view-cloud');
@@ -343,7 +364,7 @@
     } else {
       document.getElementById('edit-prod-stock').value = prod.stockCurrent || 0;
       document.getElementById('edit-prod-min').value = prod.stockMin || 0;
-      document.getElementById('edit-prod-rate').value = prod.dailyRate || 50;
+      document.getElementById('edit-prod-rate').value = prod.dailyRate || 1;
     }
 
     toggleModal('modal-edit-product', true);
@@ -401,11 +422,13 @@
   function updateAdvisor() {
     const advisor = document.getElementById('live-price-advisor');
     const seasonEl = document.getElementById('shop-season');
+    const qtyEl = document.getElementById('item-qty');
     const res = inventory.evaluateItem({
       mode: document.getElementById('item-mode').value,
       name: document.getElementById('item-name').value,
       storeName: document.getElementById('shop-store').value,
       price: document.getElementById('item-price').value,
+      quantity: qtyEl ? qtyEl.value : 1,
       netContent: document.getElementById('item-content').value,
       unit: document.getElementById('item-unit').value,
       season: seasonEl ? seasonEl.value : 'COMUN'
@@ -440,18 +463,24 @@
     document.getElementById('cart-count').textContent = currentCart.length;
     document.getElementById('cart-total').textContent = fmtCLP(finalTotal);
 
-    list.innerHTML = currentCart.map((item, idx) => `
-      <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 text-xs">
-        <div>
-          <span class="font-bold text-slate-800">${item.name}</span>
-          <span class="text-slate-500 ml-1">${item.mode === 'CONSUMO_RECURRENTE' ? '(' + item.netContent + item.unit + ')' : '(Uso/Otro)'}</span>
+    list.innerHTML = currentCart.map((item, idx) => {
+      const qtyTag = item.quantity > 1 ? `${item.quantity} × ` : '';
+      const detail = item.mode === 'CONSUMO_RECURRENTE'
+        ? `(${qtyTag}${item.netContent}${item.unit})`
+        : (item.quantity > 1 ? `(${item.quantity} un)` : '(Uso/Otro)');
+      return `
+        <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 text-xs">
+          <div>
+            <span class="font-bold text-slate-800">${item.name}</span>
+            <span class="text-slate-500 ml-1">${detail}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-slate-900">${fmtCLP(item.price)}</span>
+            <button type="button" data-remove-cart="${idx}" class="text-rose-600 font-bold px-1">✕</button>
+          </div>
         </div>
-        <div class="flex items-center gap-2">
-          <span class="font-bold text-slate-900">${fmtCLP(item.price)}</span>
-          <button type="button" data-remove-cart="${idx}" class="text-rose-600 font-bold px-1">✕</button>
-        </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 
   function renderCalendarSection(state) {
@@ -478,15 +507,10 @@
       `;
     }).join('');
 
-    const retroDateEl = document.getElementById('retro-tx-date');
-    if (retroDateEl && !retroDateEl.dataset.userEdited) {
-      retroDateEl.value = selectedDate;
-    }
-
     const dayTxs = calendarMod.getDayTransactions(selectedDate, state.transactions, state.entityFilter, state.accounts);
     const dayExpense = dayTxs.filter((t) => t.type === 'GASTO').reduce((s, t) => s + Number(t.amount || 0), 0);
 
-    document.getElementById('cal-selected-date-label').textContent = `Fecha seleccionada: ${selectedDate}`;
+    document.getElementById('cal-selected-date-label').textContent = `Fecha: ${selectedDate}`;
     document.getElementById('cal-day-expense-badge').textContent = `-${fmtCLP(dayExpense)}`;
 
     document.getElementById('cal-day-tx-list').innerHTML = dayTxs.length
@@ -505,6 +529,38 @@
           `;
         }).join('')
       : `<div class="py-2 text-xs text-slate-400">Sin movimientos registrados en esta fecha.</div>`;
+
+    const comp = calendarMod.getComparativeStats(selectedDate, calYear, calMonth, state.transactions, state.entityFilter, state.accounts);
+    document.getElementById('cal-comp-subtitle').textContent = `Corte comparativo al día ${comp.refDay} de cada período`;
+
+    document.getElementById('cal-comparative-cards').innerHTML = `
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1">
+        <div class="flex justify-between items-center text-xs">
+          <span class="font-bold text-slate-800">Total ${comp.currentMonthLabel}</span>
+          <span class="font-extrabold text-slate-900">Neto ${fmtCLP(comp.currentMonthFull.net)}</span>
+        </div>
+        <div class="flex justify-between text-[11px] text-slate-600">
+          <span>Ingresos: <strong class="text-emerald-700">+${fmtCLP(comp.currentMonthFull.income)}</strong></span>
+          <span>Gastos: <strong class="text-rose-700">-${fmtCLP(comp.currentMonthFull.expense)}</strong></span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div class="border border-slate-200 rounded-xl p-2.5 space-y-1">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Al día ${comp.refDay} vs Mes Ant.</div>
+          <div class="text-xs font-extrabold text-slate-800">-${fmtCLP(comp.currentMonthToDay.expense)}</div>
+          <div class="text-[10px] text-slate-500">${comp.prevMonthLabel}: -${fmtCLP(comp.prevMonthToDay.expense)} (${comp.vsPrevMonthToDayPct})</div>
+          <div class="text-[10px] text-slate-400">Mes ant. completo: -${fmtCLP(comp.prevMonthFull.expense)}</div>
+        </div>
+
+        <div class="border border-slate-200 rounded-xl p-2.5 space-y-1">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Al día ${comp.refDay} vs Año Ant.</div>
+          <div class="text-xs font-extrabold text-slate-800">-${fmtCLP(comp.currentMonthToDay.expense)}</div>
+          <div class="text-[10px] text-slate-500">${comp.prevYearMonthLabel}: -${fmtCLP(comp.prevYearSameMonthToDay.expense)} (${comp.vsPrevYearMonthToDayPct})</div>
+          <div class="text-[10px] text-slate-400">Año ant. total: -${fmtCLP(comp.prevYearFull.expense)}</div>
+        </div>
+      </div>
+    `;
   }
 
   function renderAll() {
@@ -562,7 +618,7 @@
     `).join('');
 
     const accOptions = state.accounts.map((a) => `<option value="${a.id}">[${a.entity}] ${a.name} (${fmtCLP(a.balance)})</option>`).join('');
-    ['shop-account', 'quick-exp-account', 'inc-account', 'trf-from', 'trf-to', 'retro-tx-account'].forEach((selId) => {
+    ['shop-account', 'quick-exp-account', 'inc-account', 'trf-from', 'trf-to'].forEach((selId) => {
       const el = document.getElementById(selId);
       if (el) el.innerHTML = accOptions;
     });
@@ -641,12 +697,18 @@
       const pct = Math.min(100, Math.round((p.stockCurrent / p.netContent) * 100));
       const daysLeft = p.dailyRate ? Math.floor(p.stockCurrent / p.dailyRate) : '?';
       const barColor = pct <= 25 ? 'bg-rose-500' : (pct <= 50 ? 'bg-amber-500' : 'bg-emerald-500');
+      const defaultConsume = p.dailyRate || (p.unit === 'un' ? 1 : 100);
+      const lastLog = (p.consumptionLog && p.consumptionLog[0])
+        ? `Último: -${p.consumptionLog[0].amount}${p.unit} (${p.consumptionLog[0].date})`
+        : '';
+
       return `
         <div class="border border-slate-100 rounded-xl p-2.5 bg-slate-50/60 space-y-2">
           <div class="flex justify-between items-center text-xs gap-2">
             <div class="min-w-0">
               <span class="font-bold text-slate-800">${p.name}</span>
               <span class="text-[11px] text-slate-500 block">${p.stockCurrent}/${p.netContent}${p.unit} · ~${daysLeft} días</span>
+              ${lastLog ? `<span class="text-[10px] text-slate-400 block">${lastLog}</span>` : ''}
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <button type="button" data-sim-prod="${p.id}" class="bg-white border border-slate-300 px-2 py-1 rounded-lg font-bold text-[11px]">-1 día</button>
@@ -654,8 +716,18 @@
               <button type="button" data-del-prod="${p.id}" title="Borrar producto" class="bg-rose-50 text-rose-600 px-2 py-1 rounded-lg font-bold text-[11px]">🗑</button>
             </div>
           </div>
+
           <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
             <div class="${barColor} h-full rounded-full" style="width: ${pct}%"></div>
+          </div>
+
+          <div class="flex items-center gap-1.5 pt-1">
+            <input type="number" id="consume-qty-${p.id}" value="${defaultConsume}" min="0.1" step="any" class="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white" />
+            <span class="text-[11px] text-slate-500 font-semibold">${p.unit}</span>
+            <input type="date" id="consume-date-${p.id}" value="${selectedDate}" class="flex-1 rounded-lg border border-slate-300 px-2 py-1 text-[11px] bg-white" />
+            <button type="button" data-consume-prod="${p.id}" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold shrink-0">
+              Consumir
+            </button>
           </div>
         </div>
       `;
@@ -699,6 +771,7 @@
 
   function bindEvents() {
     ensureCalendarTabAndSection();
+    ensureQuantityAndDateInRegister();
     ensureEditModals();
     ensurePurchaseExtras();
     ensureGoogleMapsSettingsCard();
@@ -766,45 +839,13 @@
       const dayBtn = e.target.closest('[data-cal-day]');
       if (!dayBtn) return;
       selectedDate = dayBtn.getAttribute('data-cal-day');
-      const retroDateEl = document.getElementById('retro-tx-date');
-      if (retroDateEl) {
-        retroDateEl.value = selectedDate;
-        delete retroDateEl.dataset.userEdited;
-      }
+      syncRegisterDates(selectedDate);
       renderAll();
     });
 
-    const retroDateEl = document.getElementById('retro-tx-date');
-    if (retroDateEl) {
-      retroDateEl.addEventListener('change', () => {
-        retroDateEl.dataset.userEdited = '1';
-        if (retroDateEl.value) {
-          selectedDate = retroDateEl.value;
-          const parts = selectedDate.split('-').map(Number);
-          if (parts.length === 3) {
-            calYear = parts[0];
-            calMonth = parts[1] - 1;
-          }
-          renderAll();
-        }
-      });
-    }
-
-    document.getElementById('btn-save-retro-tx').addEventListener('click', () => {
-      const dateVal = document.getElementById('retro-tx-date').value || selectedDate;
-      const typeVal = document.getElementById('retro-tx-type').value;
-      const accVal = document.getElementById('retro-tx-account').value;
-      const catVal = document.getElementById('retro-tx-category').value;
-      const amtVal = document.getElementById('retro-tx-amount').value;
-      const noteVal = document.getElementById('retro-tx-note').value;
-
-      const res = finance.addSimpleTransaction(typeVal, accVal, catVal, amtVal, noteVal, dateVal);
-      if (!res.ok) return showNotice(res.message, true);
-
-      selectedDate = dateVal;
-      document.getElementById('retro-tx-amount').value = '';
-      document.getElementById('retro-tx-note').value = '';
-      showNotice(`Movimiento guardado en ${dateVal}.`);
+    document.getElementById('btn-cal-go-register').addEventListener('click', () => {
+      syncRegisterDates(selectedDate);
+      switchTab('registrar');
     });
 
     document.getElementById('transactions-list').addEventListener('click', (e) => {
@@ -860,8 +901,9 @@
       showNotice('Producto actualizado.');
     });
 
-    ['shop-store', 'item-name', 'item-price', 'item-content'].forEach((id) => {
-      document.getElementById(id).addEventListener('input', updateAdvisor);
+    ['shop-store', 'item-name', 'item-price', 'item-content', 'item-qty'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', updateAdvisor);
     });
     document.getElementById('item-unit').addEventListener('change', updateAdvisor);
     document.getElementById('item-mode').addEventListener('change', toggleItemFields);
@@ -913,13 +955,16 @@
     document.getElementById('btn-add-cart-item').addEventListener('click', () => {
       const mode = document.getElementById('item-mode').value;
       const name = document.getElementById('item-name').value.trim();
+      const qtyEl = document.getElementById('item-qty');
+      const quantity = qtyEl ? Math.max(1, Number(qtyEl.value) || 1) : 1;
       const price = Number(document.getElementById('item-price').value);
-      const netContent = mode === 'CONSUMO_RECURRENTE' ? (Number(document.getElementById('item-content').value) || 1000) : 1;
+      const netContent = mode === 'CONSUMO_RECURRENTE' ? (Number(document.getElementById('item-content').value) || 1) : 1;
       const unit = mode === 'CONSUMO_RECURRENTE' ? document.getElementById('item-unit').value : 'un';
       if (!name || price <= 0) return showNotice('Ingresa nombre y precio válido', true);
-      currentCart.push({ mode, name, price, netContent, unit });
+      currentCart.push({ mode, name, quantity, price, netContent, unit });
       document.getElementById('item-name').value = '';
       document.getElementById('item-price').value = '';
+      if (qtyEl) qtyEl.value = '1';
       document.getElementById('live-price-advisor').classList.add('hidden');
       renderCart();
     });
@@ -935,12 +980,14 @@
       const subVal = document.getElementById('shop-subtotal').value;
       const discVal = document.getElementById('shop-discount').value;
       const seasonVal = document.getElementById('shop-season').value;
+      const dateVal = document.getElementById('shop-date').value;
 
       const res = inventory.recordPurchase(
         document.getElementById('shop-account').value,
         document.getElementById('shop-store').value,
         currentCart,
         {
+          date: dateVal,
           subtotal: subVal !== '' ? Number(subVal) : undefined,
           discount: Number(discVal) || 0,
           season: seasonVal,
@@ -950,6 +997,7 @@
       );
       if (!res.ok) return showNotice(res.message, true);
 
+      if (dateVal) selectedDate = dateVal;
       currentCart = [];
       currentReceipt = null;
       currentGeo = null;
@@ -964,14 +1012,17 @@
     });
 
     document.getElementById('btn-save-expense').addEventListener('click', () => {
+      const dateVal = document.getElementById('quick-exp-date').value;
       const res = finance.addSimpleTransaction(
         'GASTO',
         document.getElementById('quick-exp-account').value,
         document.getElementById('quick-exp-category').value,
         document.getElementById('quick-exp-amount').value,
-        document.getElementById('quick-exp-note').value
+        document.getElementById('quick-exp-note').value,
+        dateVal
       );
       if (!res.ok) return showNotice(res.message, true);
+      if (dateVal) selectedDate = dateVal;
       document.getElementById('quick-exp-amount').value = '';
       document.getElementById('quick-exp-note').value = '';
       switchTab('cuentas');
@@ -979,14 +1030,17 @@
     });
 
     document.getElementById('btn-save-income').addEventListener('click', () => {
+      const dateVal = document.getElementById('inc-date').value;
       const res = finance.addSimpleTransaction(
         'INGRESO',
         document.getElementById('inc-account').value,
         document.getElementById('inc-category').value,
         document.getElementById('inc-amount').value,
-        document.getElementById('inc-note').value
+        document.getElementById('inc-note').value,
+        dateVal
       );
       if (!res.ok) return showNotice(res.message, true);
+      if (dateVal) selectedDate = dateVal;
       document.getElementById('inc-amount').value = '';
       document.getElementById('inc-note').value = '';
       switchTab('cuentas');
@@ -994,13 +1048,16 @@
     });
 
     document.getElementById('btn-execute-transfer').addEventListener('click', () => {
+      const dateVal = document.getElementById('trf-date').value;
       const res = finance.transferBetweenAccounts(
         document.getElementById('trf-from').value,
         document.getElementById('trf-to').value,
         document.getElementById('trf-amount').value,
-        document.getElementById('trf-note').value
+        document.getElementById('trf-note').value,
+        dateVal
       );
       if (!res.ok) return showNotice(res.message, true);
+      if (dateVal) selectedDate = dateVal;
       document.getElementById('trf-amount').value = '';
       document.getElementById('trf-note').value = '';
       switchTab('cuentas');
@@ -1008,6 +1065,20 @@
     });
 
     document.getElementById('pantry-stock-list').addEventListener('click', (e) => {
+      const consumeBtn = e.target.closest('[data-consume-prod]');
+      if (consumeBtn) {
+        const prodId = consumeBtn.getAttribute('data-consume-prod');
+        const qtyInput = document.getElementById('consume-qty-' + prodId);
+        const dateInput = document.getElementById('consume-date-' + prodId);
+        const res = inventory.consumeProduct(
+          prodId,
+          qtyInput ? qtyInput.value : 1,
+          dateInput ? dateInput.value : selectedDate
+        );
+        if (!res.ok) return showNotice(res.message, true);
+        return showNotice('Consumo descontado del stock.');
+      }
+
       const simBtn = e.target.closest('[data-sim-prod]');
       if (simBtn) return inventory.simulateDay(simBtn.getAttribute('data-sim-prod'));
 
