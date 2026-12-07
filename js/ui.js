@@ -6,8 +6,49 @@
   const fmtCLP = (store && store.fmtCLP) || ((n) => '$' + Number(n || 0).toLocaleString('es-CL'));
 
   const GMAPS_KEY_STORAGE = 'smartfinanzas_gmaps_key';
+  const THEME_STORAGE_KEY = 'smartfinanzas_theme_v1';
+  const ICON_STORAGE_KEY = 'smartfinanzas_icon_v1';
   const PURCHASE_DRAFT_KEY = 'smartfinanzas_purchase_draft_v1';
   const now = new Date();
+
+  const THEMES = {
+    emerald: {
+      '--accent': '#059669',
+      '--accent-hover': '#047857',
+      '--accent-soft': '#ecfdf5',
+      '--accent-border': '#a7f3d0',
+      '--accent-text': '#065f46',
+      '--hero-from': '#0f172a',
+      '--hero-to': '#064e3b'
+    },
+    ocean: {
+      '--accent': '#0284c7',
+      '--accent-hover': '#0369a1',
+      '--accent-soft': '#f0f9ff',
+      '--accent-border': '#bae6fd',
+      '--accent-text': '#075985',
+      '--hero-from': '#0f172a',
+      '--hero-to': '#0c4a6e'
+    },
+    amber: {
+      '--accent': '#d97706',
+      '--accent-hover': '#b45309',
+      '--accent-soft': '#fffbeb',
+      '--accent-border': '#fde68a',
+      '--accent-text': '#92400e',
+      '--hero-from': '#1e293b',
+      '--hero-to': '#78350f'
+    },
+    violet: {
+      '--accent': '#7c3aed',
+      '--accent-hover': '#6d28d9',
+      '--accent-soft': '#f5f3ff',
+      '--accent-border': '#ddd6fe',
+      '--accent-text': '#5b21b6',
+      '--hero-from': '#0f172a',
+      '--hero-to': '#4c1d95'
+    }
+  };
 
   let currentCart = [];
   let currentReceipt = null;
@@ -47,6 +88,34 @@
     }, 2600);
   }
 
+  function applyTheme(themeName) {
+    const vars = THEMES[themeName] || THEMES.emerald;
+    Object.entries(vars).forEach(([k, v]) => {
+      document.documentElement.style.setProperty(k, v);
+    });
+    try { localStorage.setItem(THEME_STORAGE_KEY, themeName); } catch (_) {}
+  }
+
+  function applyBrandIcon(iconData) {
+    const box = $('app-brand-icon');
+    if (!box || !iconData) return;
+    if (typeof iconData === 'string' && (iconData.startsWith('data:image') || iconData.startsWith('http') || iconData.startsWith('./'))) {
+      box.innerHTML = `<img src="${iconData}" alt="Logo" class="w-full h-full object-cover" />`;
+    } else {
+      box.textContent = iconData;
+    }
+    try { localStorage.setItem(ICON_STORAGE_KEY, iconData); } catch (_) {}
+  }
+
+  function restoreAppearance() {
+    try {
+      const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+      if (savedTheme && THEMES[savedTheme]) applyTheme(savedTheme);
+      const savedIcon = localStorage.getItem(ICON_STORAGE_KEY);
+      if (savedIcon) applyBrandIcon(savedIcon);
+    } catch (_) {}
+  }
+
   function savePurchaseDraft() {
     try {
       const draft = {
@@ -73,9 +142,23 @@
   }
 
   function clearPurchaseDraft() {
-    try {
-      localStorage.removeItem(PURCHASE_DRAFT_KEY);
-    } catch (_) {}
+    currentCart = [];
+    currentReceipt = null;
+    currentGeo = null;
+    if ($('shop-store')) $('shop-store').value = '';
+    if ($('shop-subtotal')) $('shop-subtotal').value = '';
+    if ($('shop-discount')) $('shop-discount').value = '0';
+    if ($('item-name')) $('item-name').value = '';
+    if ($('item-price')) $('item-price').value = '';
+    if ($('item-qty')) $('item-qty').value = '1';
+    if ($('shop-geo-label')) {
+      $('shop-geo-label').textContent = '';
+      $('shop-geo-label').classList.add('hidden');
+    }
+    if ($('receipt-file-status')) $('receipt-file-status').textContent = '';
+    if ($('live-price-advisor')) $('live-price-advisor').classList.add('hidden');
+    try { localStorage.removeItem(PURCHASE_DRAFT_KEY); } catch (_) {}
+    renderCart();
   }
 
   function restorePurchaseDraft() {
@@ -187,7 +270,7 @@
       btn.type = 'button';
       btn.setAttribute('data-tab', 'calendario');
       btn.id = 'nav-calendario';
-      btn.className = 'tab-inactive flex flex-col items-center justify-center gap-0.5';
+      btn.className = 'tab-inactive flex flex-col items-center justify-center gap-0.5 py-1.5';
       btn.innerHTML = `<span class="text-base leading-none">📅</span><span>Calendario</span>`;
       const cloudNav = $('nav-cloud');
       navGrid.insertBefore(btn, cloudNav || null);
@@ -484,24 +567,27 @@
   }
 
   function switchTab(tab) {
-    activeTab = tab;
+    activeTab = tab || 'cuentas';
     ['cuentas', 'registrar', 'despensa', 'ropa', 'calendario', 'cloud'].forEach((t) => {
       const view = $('view-' + t);
       const nav = $('nav-' + t);
-      if (view) view.classList.toggle('hidden', t !== tab);
-      if (nav) nav.className = (t === tab ? 'tab-active' : 'tab-inactive') + ' flex flex-col items-center justify-center gap-0.5';
+      if (view) view.classList.toggle('hidden', t !== activeTab);
+      if (nav) {
+        nav.classList.toggle('tab-active', t === activeTab);
+        nav.classList.toggle('tab-inactive', t !== activeTab);
+      }
     });
     savePurchaseDraft();
   }
 
   function setTxMode(mode) {
-    activeTxMode = mode;
+    activeTxMode = mode || 'COMPRA_DETALLADA';
     ['COMPRA_DETALLADA', 'GASTO_RAPIDO', 'INGRESO', 'TRANSFERENCIA'].forEach((m) => {
       const form = $('form-' + m);
       const btn = $('mode-' + m);
-      if (form) form.classList.toggle('hidden', m !== mode);
+      if (form) form.classList.toggle('hidden', m !== activeTxMode);
       if (btn) {
-        btn.className = (m === mode)
+        btn.className = (m === activeTxMode)
           ? 'py-2 px-2 rounded-xl btn-accent text-center'
           : 'py-2 px-2 rounded-xl text-slate-600 text-center';
       }
@@ -511,7 +597,7 @@
 
   function toggleItemFields() {
     const modeEl = $('item-mode');
-    if (!modeEl || !inventory) return;
+    if (!modeEl) return;
     const hideNet = modeEl.value !== 'CONSUMO_RECURRENTE';
     $('field-net-content')?.classList.toggle('hidden', hideNet);
     $('field-unit')?.classList.toggle('hidden', hideNet);
@@ -521,7 +607,11 @@
 
   function updateAdvisor() {
     const advisor = $('live-price-advisor');
-    if (!advisor || !inventory) return;
+    if (!advisor) return;
+    if (!inventory || typeof inventory.evaluateItem !== 'function') {
+      advisor.classList.add('hidden');
+      return;
+    }
     const res = inventory.evaluateItem({
       mode: $('item-mode')?.value || 'CONSUMO_RECURRENTE',
       name: $('item-name')?.value || '',
@@ -677,7 +767,7 @@
       if (btn) {
         btn.className = (flt === f)
           ? 'px-2 py-1 rounded-lg bg-white text-slate-900 shadow-sm'
-          : 'px-2 py-1 rounded-lg text-slate-600';
+          : 'px-2 py-1 rounded-lg text-slate-300';
       }
     });
 
@@ -741,7 +831,7 @@
       const filteredBudgets = (state.budgets || []).filter((b) => f === 'ALL' || b.entity === f);
       $('budgets-list').innerHTML = filteredBudgets.map((b) => {
         const spent = filteredTx.filter((t) => t.type === 'GASTO' && t.category === b.category).reduce((s, t) => s + Number(t.amount || 0), 0);
-        const pct = Math.min(100, Math.round((spent / b.limit) * 100));
+        const pct = Math.min(100, Math.round((spent / Math.max(1, b.limit)) * 100));
         const barColor = pct >= 90 ? 'bg-rose-500' : (pct >= 70 ? 'bg-amber-500' : 'bg-emerald-500');
         return `
           <div>
@@ -895,6 +985,7 @@
         : '<div class="text-xs text-slate-400">Sin artículos por uso registrados.</div>';
     }
 
+    renderCart();
     renderCalendarSection(state);
   }
 
@@ -927,6 +1018,7 @@
       );
       if (!res.ok) return showNotice(res.message, true);
       if ($('new-acc-name')) $('new-acc-name').value = '';
+      if ($('new-acc-balance')) $('new-acc-balance').value = '0';
       toggleModal('modal-new-account', false);
       showNotice('Cuenta creada.');
     });
@@ -1043,4 +1135,315 @@
       const parsed = await geoReceipt.readReceiptFile(file);
       currentReceipt = parsed;
       if ($('receipt-file-status')) {
-        $('receipt-file-status
+        $('receipt-file-status').textContent = `📎 ${parsed?.name || 'Boleta adjunta'}`;
+      }
+      savePurchaseDraft();
+    };
+
+    on('receipt-camera-input', 'change', handleReceiptSelect);
+    on('receipt-file-input', 'change', handleReceiptSelect);
+
+    on('btn-locate-store', 'click', async () => {
+      if (!geoReceipt) return showNotice('Módulo de geolocalización no disponible.', true);
+      const apiKey = localStorage.getItem(GMAPS_KEY_STORAGE);
+      if (!apiKey) return showNotice('Configura tu API Key de Google Maps en Tema/App.', true);
+      try {
+        showNotice('Detectando ubicación...');
+        const loc = await geoReceipt.geocodeCurrentLocation(apiKey);
+        currentGeo = loc;
+        const geoEl = $('shop-geo-label');
+        if (geoEl) {
+          geoEl.textContent = `📍 ${loc.address}`;
+          geoEl.classList.remove('hidden');
+        }
+        savePurchaseDraft();
+        showNotice('Ubicación detectada.');
+      } catch (err) {
+        showNotice(err.message || 'Error al obtener ubicación.', true);
+      }
+    });
+
+    on('btn-add-cart-item', 'click', () => {
+      const name = ($('item-name')?.value || '').trim();
+      const price = Number($('item-price')?.value || 0);
+      const quantity = Math.max(1, Number($('item-qty')?.value || 1));
+      const mode = $('item-mode')?.value || 'CONSUMO_RECURRENTE';
+      const netContent = Math.max(0.1, Number($('item-content')?.value || 1000));
+      const unit = $('item-unit')?.value || 'g';
+
+      if (!name) return showNotice('Ingresa el nombre del producto.', true);
+      if (!price || price <= 0) return showNotice('Ingresa un precio válido.', true);
+
+      currentCart.push({
+        name,
+        price,
+        quantity,
+        mode,
+        netContent,
+        unit,
+        storeName: ($('shop-store')?.value || '').trim(),
+        season: $('shop-season')?.value || 'COMUN'
+      });
+
+      if ($('item-name')) $('item-name').value = '';
+      if ($('item-price')) $('item-price').value = '';
+      if ($('item-qty')) $('item-qty').value = '1';
+      if ($('live-price-advisor')) $('live-price-advisor').classList.add('hidden');
+
+      renderCart();
+      savePurchaseDraft();
+    });
+
+    on('cart-items-list', 'click', (e) => {
+      const rmBtn = e.target.closest('[data-remove-cart]');
+      if (!rmBtn) return;
+      const idx = Number(rmBtn.getAttribute('data-remove-cart'));
+      if (!Number.isNaN(idx)) {
+        currentCart.splice(idx, 1);
+        renderCart();
+        savePurchaseDraft();
+      }
+    });
+
+    on('btn-save-purchase', 'click', () => {
+      if (!store) return;
+      const st = store.getState();
+      const accId = $('shop-account')?.value;
+      const acc = (st.accounts || []).find((a) => String(a.id) === String(accId));
+      if (!acc) return showNotice('Selecciona una cuenta de pago.', true);
+
+      const itemsSum = currentCart.reduce((s, i) => s + Number(i.price || 0), 0);
+      const subVal = $('shop-subtotal')?.value;
+      const subtotal = (subVal !== undefined && subVal !== '') ? Number(subVal) : itemsSum;
+      const discount = Math.max(0, Number($('shop-discount')?.value || 0));
+      const finalAmount = Math.max(0, subtotal - discount);
+
+      if (!finalAmount || finalAmount <= 0) {
+        return showNotice('Agrega ítems al carrito o indica un monto válido.', true);
+      }
+
+      const txDate = $('shop-date')?.value || selectedDate || new Date().toISOString().split('T')[0];
+      const storeName = ($('shop-store')?.value || '').trim() || 'Compra';
+
+      if (inventory && typeof inventory.registerPurchaseItems === 'function') {
+        try {
+          inventory.registerPurchaseItems(currentCart, {
+            storeName,
+            date: txDate,
+            season: $('shop-season')?.value || 'COMUN',
+            geo: currentGeo
+          });
+        } catch (_) {}
+      }
+
+      acc.balance -= finalAmount;
+      const summaryNote = currentCart.length
+        ? `${storeName} (${currentCart.map((i) => i.name).join(', ')})`
+        : storeName;
+
+      st.transactions.unshift({
+        id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        type: 'GASTO',
+        entity: acc.entity,
+        accountId: acc.id,
+        category: 'Alimentación',
+        amount: finalAmount,
+        note: summaryNote,
+        date: txDate,
+        receipt: currentReceipt || null,
+        geo: currentGeo || null
+      });
+      st.transactions.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+      store.commit();
+      clearPurchaseDraft();
+      showNotice('Compra guardada.');
+    });
+
+    on('btn-save-expense', 'click', () => {
+      if (!finance) return;
+      const res = finance.addSimpleTransaction(
+        'GASTO',
+        $('quick-exp-account')?.value,
+        $('quick-exp-category')?.value,
+        $('quick-exp-amount')?.value,
+        $('quick-exp-note')?.value,
+        $('quick-exp-date')?.value || selectedDate
+      );
+      if (!res.ok) return showNotice(res.message, true);
+      if ($('quick-exp-amount')) $('quick-exp-amount').value = '';
+      if ($('quick-exp-note')) $('quick-exp-note').value = '';
+      showNotice('Gasto registrado.');
+    });
+
+    on('btn-save-income', 'click', () => {
+      if (!finance) return;
+      const res = finance.addSimpleTransaction(
+        'INGRESO',
+        $('inc-account')?.value,
+        $('inc-category')?.value,
+        $('inc-amount')?.value,
+        $('inc-note')?.value,
+        $('inc-date')?.value || selectedDate
+      );
+      if (!res.ok) return showNotice(res.message, true);
+      if ($('inc-amount')) $('inc-amount').value = '';
+      if ($('inc-note')) $('inc-note').value = '';
+      showNotice('Ingreso registrado.');
+    });
+
+    on('btn-execute-transfer', 'click', () => {
+      if (!finance) return;
+      const res = finance.transferBetweenAccounts(
+        $('trf-from')?.value,
+        $('trf-to')?.value,
+        $('trf-amount')?.value,
+        $('trf-note')?.value,
+        $('trf-date')?.value || selectedDate
+      );
+      if (!res.ok) return showNotice(res.message, true);
+      if ($('trf-amount')) $('trf-amount').value = '';
+      if ($('trf-note')) $('trf-note').value = '';
+      showNotice('Transferencia ejecutada.');
+    });
+
+    on('pantry-stock-list', 'click', (e) => {
+      if (!inventory) return;
+      const simBtn = e.target.closest('[data-sim-prod]');
+      if (simBtn && typeof inventory.simulateOneDay === 'function') {
+        inventory.simulateOneDay(simBtn.getAttribute('data-sim-prod'));
+        return;
+      }
+      const consumeBtn = e.target.closest('[data-consume-prod]');
+      if (consumeBtn && typeof inventory.consumeProduct === 'function') {
+        const pid = consumeBtn.getAttribute('data-consume-prod');
+        const qty = Number($(`consume-qty-${pid}`)?.value || 0);
+        const cDate = $(`consume-date-${pid}`)?.value || selectedDate;
+        inventory.consumeProduct(pid, qty, cDate);
+        return;
+      }
+      const editBtn = e.target.closest('[data-edit-prod]');
+      if (editBtn) return openEditProductModal(editBtn.getAttribute('data-edit-prod'));
+
+      const delBtn = e.target.closest('[data-del-prod]');
+      if (delBtn && typeof inventory.deleteProduct === 'function') {
+        inventory.deleteProduct(delBtn.getAttribute('data-del-prod'));
+        showNotice('Producto eliminado.');
+      }
+    });
+
+    on('wearables-list', 'click', (e) => {
+      if (!inventory) return;
+      const useBtn = e.target.closest('[data-wear-use]');
+      if (useBtn && typeof inventory.incrementWearUse === 'function') {
+        inventory.incrementWearUse(useBtn.getAttribute('data-wear-use'));
+        return;
+      }
+      const repBtn = e.target.closest('[data-wear-rep]');
+      if (repBtn && typeof inventory.toggleWearReplace === 'function') {
+        inventory.toggleWearReplace(repBtn.getAttribute('data-wear-rep'));
+        return;
+      }
+      const editBtn = e.target.closest('[data-edit-prod]');
+      if (editBtn) return openEditProductModal(editBtn.getAttribute('data-edit-prod'));
+
+      const delBtn = e.target.closest('[data-del-prod]');
+      if (delBtn && typeof inventory.deleteProduct === 'function') {
+        inventory.deleteProduct(delBtn.getAttribute('data-del-prod'));
+        showNotice('Artículo eliminado.');
+      }
+    });
+
+    document.querySelectorAll('.theme-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = btn.getAttribute('data-theme');
+        applyTheme(t);
+        showNotice(`Tema ${t} aplicado.`);
+      });
+    });
+
+    document.querySelectorAll('.preset-emoji-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyBrandIcon(btn.getAttribute('data-emoji'));
+        showNotice('Ícono actualizado.');
+      });
+    });
+
+    on('icon-upload-input', 'change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        if (ev.target?.result) {
+          applyBrandIcon(ev.target.result);
+          showNotice('Imagen de ícono guardada.');
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    on('wallet-csv-input', 'change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file || !finance) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const count = finance.importWalletCSVText(ev.target?.result || '');
+        if ($('csv-import-feedback')) {
+          $('csv-import-feedback').textContent = `✅ ${count} movimiento(s) importado(s).`;
+        }
+        showNotice(`Importados ${count} movimientos.`);
+      };
+      reader.readAsText(file);
+    });
+
+    on('btn-save-gmaps-key', 'click', () => {
+      const val = ($('gmaps-key-input')?.value || '').trim();
+      if (!val) return showNotice('Ingresa una API Key válida.', true);
+      localStorage.setItem(GMAPS_KEY_STORAGE, val);
+      if ($('gmaps-key-status')) $('gmaps-key-status').textContent = '✅ Clave de Google Maps configurada.';
+      showNotice('Clave de Google Maps guardada.');
+    });
+
+    on('btn-save-fb', 'click', () => {
+      const raw = ($('firebase-config-input')?.value || '').trim();
+      if (!raw) return showNotice('Pega tu configuración JSON de Firebase.', true);
+      try {
+        const parsed = JSON.parse(raw);
+        localStorage.setItem('smartfinanzas_fb_cfg', JSON.stringify(parsed));
+        if (typeof window.__initFirebase === 'function') window.__initFirebase(parsed);
+        showNotice('Configuración de Firebase guardada.');
+      } catch (_) {
+        showNotice('JSON de Firebase inválido.', true);
+      }
+    });
+
+    on('btn-login-google', 'click', () => {
+      if (typeof window.__googleLogin === 'function') {
+        window.__googleLogin();
+      } else {
+        showNotice('Configura Firebase primero.', true);
+      }
+    });
+  }
+
+  function init() {
+    restoreAppearance();
+    bindEvents();
+    restorePurchaseDraft();
+    toggleItemFields();
+    switchTab(activeTab);
+    setTxMode(activeTxMode);
+    renderAll();
+
+    if (store && typeof store.subscribe === 'function') {
+      store.subscribe(() => renderAll());
+    }
+  }
+
+  window.AppModules.ui = {
+    init,
+    renderAll,
+    switchTab,
+    setTxMode,
+    showNotice
+  };
+})();
