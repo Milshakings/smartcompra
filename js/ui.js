@@ -52,6 +52,11 @@
 
   let currentCart = [];
   let currentReceipt = null;
+  const modeReceipts = {
+    GASTO_RAPIDO: null,
+    INGRESO: null,
+    TRANSFERENCIA: null
+  };
   let currentGeo = null;
   let activeTab = 'cuentas';
   let activeTxMode = 'COMPRA_DETALLADA';
@@ -152,28 +157,28 @@
     } catch (_) {}
   }
 
-  function renderReceiptDraftPreview() {
-    const statusEl = $('receipt-file-status');
-    const previewWrap = $('receipt-draft-preview');
+  function renderReceiptBox(receiptObj, statusId, previewId, removeBtnAttr) {
+    const statusEl = $(statusId);
+    const previewWrap = $(previewId);
     if (!statusEl || !previewWrap) return;
 
-    if (!currentReceipt) {
+    if (!receiptObj) {
       statusEl.textContent = '';
       previewWrap.innerHTML = '';
       previewWrap.classList.add('hidden');
       return;
     }
 
-    statusEl.textContent = `📎 ${currentReceipt.name || 'Boleta adjunta'}`;
+    statusEl.textContent = `📎 ${receiptObj.name || 'Boleta adjunta'}`;
     previewWrap.classList.remove('hidden');
 
-    if (currentReceipt.dataUrl) {
+    if (receiptObj.dataUrl) {
       previewWrap.innerHTML = `
         <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-white p-1.5">
-          <img src="${currentReceipt.dataUrl}" alt="Vista previa boleta" class="w-full max-h-44 object-contain rounded-lg bg-slate-100" />
+          <img src="${receiptObj.dataUrl}" alt="Vista previa boleta" class="w-full max-h-44 object-contain rounded-lg bg-slate-100" />
           <div class="flex items-center justify-between pt-1.5 px-1 text-[11px]">
-            <span class="text-slate-600 font-semibold truncate">${currentReceipt.name || 'Foto de boleta'}</span>
-            <button type="button" id="btn-remove-draft-receipt" class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">
+            <span class="text-slate-600 font-semibold truncate">${receiptObj.name || 'Foto de boleta'}</span>
+            <button type="button" ${removeBtnAttr} class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">
               ✕ Quitar
             </button>
           </div>
@@ -182,13 +187,52 @@
     } else {
       previewWrap.innerHTML = `
         <div class="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-          <span class="font-semibold text-slate-700 truncate">📄 ${currentReceipt.name || 'Documento adjunto'}</span>
-          <button type="button" id="btn-remove-draft-receipt" class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">
+          <span class="font-semibold text-slate-700 truncate">📄 ${receiptObj.name || 'Documento adjunto'}</span>
+          <button type="button" ${removeBtnAttr} class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">
             ✕ Quitar
           </button>
         </div>
       `;
     }
+  }
+
+  function renderReceiptDraftPreview() {
+    renderReceiptBox(
+      currentReceipt,
+      'receipt-file-status',
+      'receipt-draft-preview',
+      'id="btn-remove-draft-receipt"'
+    );
+  }
+
+  function renderModeReceiptPreview(modeKey) {
+    renderReceiptBox(
+      modeReceipts[modeKey],
+      `receipt-status-${modeKey}`,
+      `receipt-preview-${modeKey}`,
+      `data-remove-mode-receipt="${modeKey}"`
+    );
+  }
+
+  function readFileAsReceipt(file) {
+    return new Promise((resolve) => {
+      if (!file) return resolve(null);
+      if (geoReceipt && typeof geoReceipt.readReceiptFile === 'function') {
+        geoReceipt.readReceiptFile(file).then(resolve).catch(() => resolve(null));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        resolve({
+          name: file.name,
+          mimeType: file.type,
+          size: file.size,
+          dataUrl: file.type && file.type.startsWith('image/') ? ev.target?.result : null
+        });
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
   }
 
   function savePurchaseDraft() {
@@ -202,7 +246,7 @@
         season: $('shop-season')?.value || 'COMUN',
         subtotal: $('shop-subtotal')?.value || '',
         discount: $('shop-discount')?.value || '0',
-        itemMode: $('item-mode')?.value || 'CONSUMO_RECURRENTE',
+        itemKind: $('item-kind-simple')?.value || 'UNIT_ITEM',
         itemName: $('item-name')?.value || '',
         itemQty: $('item-qty')?.value || '1',
         itemPrice: $('item-price')?.value || '',
@@ -261,7 +305,7 @@
       if (d.subtotal !== undefined && $('shop-subtotal')) $('shop-subtotal').value = d.subtotal;
       if (d.discount !== undefined && $('shop-discount')) $('shop-discount').value = d.discount;
 
-      if (d.itemMode && $('item-mode')) $('item-mode').value = d.itemMode;
+      if (d.itemKind && $('item-kind-simple')) $('item-kind-simple').value = d.itemKind;
       if (d.itemName && $('item-name')) $('item-name').value = d.itemName;
       if (d.itemQty && $('item-qty')) $('item-qty').value = d.itemQty;
       if (d.itemPrice && $('item-price')) $('item-price').value = d.itemPrice;
@@ -319,7 +363,7 @@
         stockMin: Math.max(1, Math.round(addedStock * 0.25)),
         netContent: Math.max(addedStock, netContent),
         unit,
-        dailyRate: 1,
+        dailyRate: unit === 'un' ? 1 : Math.max(1, Math.round(addedStock * 0.1)),
         monthlyPurchases: 1,
         priceHistory: [
           {
@@ -342,7 +386,7 @@
 
     const current = Math.max(0, Number(prod.stockCurrent || 0));
     if (current <= 0) {
-      showNotice(`${prod.name} ya está en 0${prod.unit}.`, true);
+      showNotice(`${prod.name} ya está en 0 ${prod.unit}.`, true);
       return;
     }
 
@@ -364,7 +408,7 @@
     if (nextStock === 0) {
       showNotice(`✅ ${prod.name} terminado (pasó a Lista de Reposición).`);
     } else {
-      showNotice(`Consumido -${roundedUsed}${prod.unit} de ${prod.name} (queda ${nextStock}${prod.unit}).`);
+      showNotice(`Usaste ${roundedUsed} ${prod.unit} de ${prod.name} (quedan ${nextStock} ${prod.unit}).`);
     }
   }
 
@@ -440,17 +484,72 @@
     toggleModal('modal-edit-tx', true);
   }
 
-  function ensureQuantityAndDateInRegister() {
+  function getNormalizedItemConfig() {
+    const kind = $('item-kind-simple')?.value || 'UNIT_ITEM';
+    const qty = Math.max(1, Number($('item-qty')?.value || 1));
+
+    if (kind === 'WEAR_ITEM') {
+      return {
+        mode: 'DESGASTE_USO',
+        quantity: qty,
+        netContent: 1,
+        unit: 'un'
+      };
+    }
+
+    if (kind === 'WEIGHT_ITEM') {
+      return {
+        mode: 'CONSUMO_RECURRENTE',
+        quantity: qty,
+        netContent: Math.max(0.1, Number($('item-content')?.value || 100)),
+        unit: $('item-unit')?.value || 'g'
+      };
+    }
+
+    return {
+      mode: 'CONSUMO_RECURRENTE',
+      quantity: qty,
+      netContent: 1,
+      unit: 'un'
+    };
+  }
+
+  function simplifyProductRegistrationUI() {
     const purchaseForm = $('form-COMPRA_DETALLADA');
-    if (purchaseForm && !$('shop-date')) {
+    if (!purchaseForm) return;
+
+    if (!$('shop-date')) {
       const storeInput = $('shop-store');
       const anchor = storeInput?.parentElement?.parentElement || purchaseForm;
       const dateWrap = document.createElement('div');
       dateWrap.innerHTML = `
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha de Compra</label>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha de compra</label>
         <input type="date" id="shop-date" value="${selectedDate}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
       `;
       anchor.appendChild(dateWrap);
+    }
+
+    const oldModeSel = $('item-mode');
+    if (oldModeSel && !$('item-kind-simple')) {
+      const modeParent = oldModeSel.parentElement;
+      oldModeSel.classList.add('hidden');
+      const label = modeParent.querySelector('label');
+      if (label) label.textContent = '¿Qué tipo de producto es?';
+
+      const simpleSel = document.createElement('select');
+      simpleSel.id = 'item-kind-simple';
+      simpleSel.className = 'w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white font-semibold text-slate-800';
+      simpleSel.innerHTML = `
+        <option value="UNIT_ITEM">📦 Por unidades / botellas / cajas (Ej: Agua, Leche Protein, Huevos)</option>
+        <option value="WEIGHT_ITEM">⚖️ Por peso o litros (Ej: Almendras 500 g, Aceite 1 L)</option>
+        <option value="WEAR_ITEM">👕 Ropa, calzado o artículo de uso</option>
+      `;
+      modeParent.appendChild(simpleSel);
+    }
+
+    const nameInput = $('item-name');
+    if (nameInput) {
+      nameInput.placeholder = 'Ej: Agua, Leche Protein, Huevos, Almendras...';
     }
 
     const priceInput = $('item-price');
@@ -460,26 +559,57 @@
         grid.className = 'grid grid-cols-2 gap-2';
         const qtyWrap = document.createElement('div');
         qtyWrap.innerHTML = `
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Cantidad (un/cajas)</label>
+          <label id="lbl-item-qty" class="block text-[11px] font-semibold text-slate-600 mb-1">¿Cuántas unidades/botellas?</label>
           <input type="number" id="item-qty" value="1" min="1" step="1" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
         `;
         grid.insertBefore(qtyWrap, priceInput.parentElement);
 
-        const contentLabel = document.querySelector('#field-net-content label');
-        if (contentLabel) contentLabel.textContent = 'Contenido c/u';
+        const priceLabel = priceInput.parentElement.querySelector('label');
+        if (priceLabel) priceLabel.textContent = 'Precio total ($)';
       }
     }
 
+    const contentField = $('field-net-content');
+    const unitField = $('field-unit');
+    if (contentField) {
+      const lbl = contentField.querySelector('label');
+      if (lbl) lbl.textContent = 'Peso o volumen de cada uno';
+    }
+    if (unitField) {
+      const lbl = unitField.querySelector('label');
+      if (lbl) lbl.textContent = 'Medida';
+      const unitSel = $('item-unit');
+      if (unitSel) {
+        unitSel.innerHTML = `
+          <option value="g">g (gramos)</option>
+          <option value="kg">kg (kilos)</option>
+          <option value="ml">ml (mililitros)</option>
+          <option value="L">L (litros)</option>
+        `;
+      }
+    }
+
+    if (!$('item-helper-hint') && priceInput) {
+      const hint = document.createElement('div');
+      hint.id = 'item-helper-hint';
+      hint.className = 'text-[11px] text-slate-500 bg-slate-100/80 px-2.5 py-1.5 rounded-lg';
+      hint.textContent = '💡 Ej: si compraste 6 botellas de agua o 12 huevos, pon 6 o 12 en cantidad.';
+      const targetBox = priceInput.closest('.grid')?.parentElement;
+      if (targetBox) targetBox.appendChild(hint);
+    }
+
     [
-      { formId: 'form-GASTO_RAPIDO', inputId: 'quick-exp-date', btnId: 'btn-save-expense' },
-      { formId: 'form-INGRESO', inputId: 'inc-date', btnId: 'btn-save-income' },
-      { formId: 'form-TRANSFERENCIA', inputId: 'trf-date', btnId: 'btn-execute-transfer' }
-    ].forEach(({ formId, inputId, btnId }) => {
+      { formId: 'form-GASTO_RAPIDO', inputId: 'quick-exp-date', btnId: 'btn-save-expense', modeKey: 'GASTO_RAPIDO' },
+      { formId: 'form-INGRESO', inputId: 'inc-date', btnId: 'btn-save-income', modeKey: 'INGRESO' },
+      { formId: 'form-TRANSFERENCIA', inputId: 'trf-date', btnId: 'btn-execute-transfer', modeKey: 'TRANSFERENCIA' }
+    ].forEach(({ formId, inputId, btnId, modeKey }) => {
       const form = $(formId);
-      if (form && !$(inputId)) {
+      if (!form) return;
+
+      if (!$(inputId)) {
         const wrap = document.createElement('div');
         wrap.innerHTML = `
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha del Movimiento</label>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha</label>
           <input type="date" id="${inputId}" value="${selectedDate}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
         `;
         const saveBtn = $(btnId);
@@ -489,7 +619,97 @@
           form.appendChild(wrap);
         }
       }
+
+      if (!$(`receipt-box-${modeKey}`)) {
+        const recBox = document.createElement('div');
+        recBox.id = `receipt-box-${modeKey}`;
+        recBox.className = 'bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5';
+        recBox.innerHTML = `
+          <label class="block text-[11px] font-semibold text-slate-600">Foto o Archivo de Boleta / Comprobante</label>
+          <div class="flex gap-2">
+            <label class="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 text-center cursor-pointer">
+              📷 Foto Boleta
+              <input type="file" id="receipt-cam-${modeKey}" accept="image/*" capture="environment" class="hidden" />
+            </label>
+            <label class="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 text-center cursor-pointer">
+              📎 Archivo
+              <input type="file" id="receipt-file-${modeKey}" accept="image/*,.pdf" class="hidden" />
+            </label>
+          </div>
+          <div id="receipt-status-${modeKey}" class="text-[11px] text-slate-500"></div>
+          <div id="receipt-preview-${modeKey}" class="hidden pt-1"></div>
+        `;
+        const saveBtn = $(btnId);
+        if (saveBtn && saveBtn.parentElement === form) {
+          form.insertBefore(recBox, saveBtn);
+        } else {
+          form.appendChild(recBox);
+        }
+      }
     });
+  }
+
+  function ensureQuickPantryBar() {
+    const pantryList = $('pantry-stock-list');
+    if (!pantryList || $('quick-pantry-consume-card')) return;
+
+    const card = document.createElement('div');
+    card.id = 'quick-pantry-consume-card';
+    card.className = 'bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5 mb-3';
+    card.innerHTML = `
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-extrabold text-slate-800">⚡ Descontar lo que usaste hoy</span>
+        <span id="quick-pantry-avail-hint" class="text-[11px] font-semibold text-slate-500"></span>
+      </div>
+      <div class="space-y-2">
+        <select id="quick-pantry-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white font-bold text-slate-800">
+          <option value="">Selecciona un producto...</option>
+        </select>
+        <div class="flex items-center gap-2">
+          <input type="number" id="quick-pantry-amount" value="1" min="0.1" step="any" placeholder="Cantidad" class="w-24 rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white font-bold text-slate-900" />
+          <span id="quick-pantry-unit-label" class="text-xs font-bold text-slate-600 min-w-[28px]">un</span>
+          <button type="button" id="btn-quick-pantry-apply" class="flex-1 py-2 px-3 rounded-xl btn-accent text-xs font-bold text-center">
+            Descontar uso
+          </button>
+        </div>
+      </div>
+    `;
+    pantryList.parentElement.insertBefore(card, pantryList);
+  }
+
+  function updateQuickPantryDropdown(recurrents) {
+    const sel = $('quick-pantry-select');
+    if (!sel) return;
+    const prev = sel.value;
+
+    sel.innerHTML = recurrents.length
+      ? recurrents
+          .map(
+            (p) =>
+              `<option value="${p.id}">${p.name} (quedan ${p.stockCurrent} ${p.unit})</option>`
+          )
+          .join('')
+      : `<option value="">Sin productos en despensa</option>`;
+
+    if (prev && recurrents.some((p) => String(p.id) === String(prev))) {
+      sel.value = prev;
+    }
+
+    const activeProd = recurrents.find((p) => String(p.id) === String(sel.value)) || recurrents[0];
+    if (activeProd) {
+      if ($('quick-pantry-unit-label')) $('quick-pantry-unit-label').textContent = activeProd.unit || 'un';
+      if ($('quick-pantry-avail-hint')) {
+        $('quick-pantry-avail-hint').textContent = `Disponible: ${activeProd.stockCurrent} ${activeProd.unit}`;
+      }
+      const amtInput = $('quick-pantry-amount');
+      if (amtInput && (!amtInput.dataset.touched || amtInput.dataset.prodId !== String(activeProd.id))) {
+        amtInput.value = activeProd.unit === 'un' ? 1 : activeProd.dailyRate || 40;
+        amtInput.dataset.prodId = String(activeProd.id);
+      }
+    } else {
+      if ($('quick-pantry-unit-label')) $('quick-pantry-unit-label').textContent = 'un';
+      if ($('quick-pantry-avail-hint')) $('quick-pantry-avail-hint').textContent = '';
+    }
   }
 
   function syncRegisterDates(isoDate) {
@@ -701,14 +921,14 @@
     extraBox.innerHTML = `
       <div class="grid grid-cols-2 gap-2">
         <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Temporada</label>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Precio</label>
           <select id="shop-season" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white font-semibold">
-            <option value="COMUN">🏷️ Temporada Común</option>
-            <option value="OFERTA">🔥 Temporada de Ofertas</option>
+            <option value="COMUN">🏷️ Precio Normal</option>
+            <option value="OFERTA">🔥 En Oferta</option>
           </select>
         </div>
         <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ubicación Google</label>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ubicación</label>
           <button type="button" id="btn-locate-store" class="w-full py-1.5 px-2 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-800 truncate">
             📍 Detectar Lugar
           </button>
@@ -719,10 +939,10 @@
       <div class="grid grid-cols-2 gap-2">
         <div>
           <label class="block text-[11px] font-semibold text-slate-600 mb-1">Subtotal ($)</label>
-          <input type="number" id="shop-subtotal" placeholder="Auto (ítems)" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+          <input type="number" id="shop-subtotal" placeholder="Automático" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
         </div>
         <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Descuento Promo ($)</label>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Descuento ($)</label>
           <input type="number" id="shop-discount" value="0" min="0" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
         </div>
       </div>
@@ -857,28 +1077,62 @@
 
   function setTxMode(mode) {
     activeTxMode = mode || 'COMPRA_DETALLADA';
+    const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+    const vars = THEMES[savedTheme] || THEMES.emerald;
+
     ['COMPRA_DETALLADA', 'GASTO_RAPIDO', 'INGRESO', 'TRANSFERENCIA'].forEach((m) => {
       const form = $('form-' + m);
       const btn = $('mode-' + m);
       if (form) form.classList.toggle('hidden', m !== activeTxMode);
       if (btn) {
-        btn.className =
-          m === activeTxMode
-            ? 'py-2 px-2 rounded-xl btn-accent text-center'
-            : 'py-2 px-2 rounded-xl text-slate-600 text-center';
+        if (m === activeTxMode) {
+          btn.className = 'py-2 px-2 rounded-xl btn-accent text-center font-bold';
+          btn.style.backgroundColor = vars['--accent'];
+          btn.style.borderColor = vars['--accent-hover'];
+          btn.style.color = '#ffffff';
+        } else {
+          btn.className = 'py-2 px-2 rounded-xl bg-slate-100 text-slate-600 text-center font-semibold';
+          btn.style.backgroundColor = '';
+          btn.style.borderColor = '';
+          btn.style.color = '';
+        }
       }
     });
-    const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
-    if (savedTheme && THEMES[savedTheme]) applyTheme(savedTheme);
     savePurchaseDraft();
   }
 
   function toggleItemFields() {
-    const modeEl = $('item-mode');
-    if (!modeEl) return;
-    const hideNet = modeEl.value !== 'CONSUMO_RECURRENTE';
-    $('field-net-content')?.classList.toggle('hidden', hideNet);
-    $('field-unit')?.classList.toggle('hidden', hideNet);
+    const kind = $('item-kind-simple')?.value || 'UNIT_ITEM';
+    if ($('item-mode')) {
+      $('item-mode').value = kind === 'WEAR_ITEM' ? 'DESGASTE_USO' : 'CONSUMO_RECURRENTE';
+    }
+
+    const showWeight = kind === 'WEIGHT_ITEM';
+    $('field-net-content')?.classList.toggle('hidden', !showWeight);
+    $('field-unit')?.classList.toggle('hidden', !showWeight);
+
+    const qtyLbl = $('lbl-item-qty');
+    const hint = $('item-helper-hint');
+    if (kind === 'UNIT_ITEM') {
+      if (qtyLbl) qtyLbl.textContent = '¿Cuántas unidades o botellas?';
+      if (hint) {
+        hint.textContent = '💡 Ej: si compraste 6 botellas de agua o 12 huevos, escribe 6 o 12.';
+        hint.classList.remove('hidden');
+      }
+    } else if (kind === 'WEIGHT_ITEM') {
+      if (qtyLbl) qtyLbl.textContent = '¿Cuántos envases/bolsas?';
+      if (hint) {
+        hint.textContent = '💡 Ej: 1 bolsa de almendras de 500 g -> Cantidad: 1 y Peso: 500 g.';
+        hint.classList.remove('hidden');
+      }
+    } else {
+      if (qtyLbl) qtyLbl.textContent = 'Cantidad';
+      if (hint) {
+        hint.textContent = '💡 Se guardará en la pestaña Ropa / Uso para calcular costo por uso.';
+        hint.classList.remove('hidden');
+      }
+    }
+
     updateAdvisor();
     savePurchaseDraft();
   }
@@ -890,14 +1144,15 @@
       advisor.classList.add('hidden');
       return;
     }
+    const cfg = getNormalizedItemConfig();
     const res = inventory.evaluateItem({
-      mode: $('item-mode')?.value || 'CONSUMO_RECURRENTE',
+      mode: cfg.mode,
       name: $('item-name')?.value || '',
       storeName: $('shop-store')?.value || '',
       price: $('item-price')?.value || '',
-      quantity: $('item-qty')?.value || 1,
-      netContent: $('item-content')?.value || 1,
-      unit: $('item-unit')?.value || 'un',
+      quantity: cfg.quantity,
+      netContent: cfg.netContent,
+      unit: cfg.unit,
       season: $('shop-season')?.value || 'COMUN'
     });
 
@@ -933,13 +1188,14 @@
 
     list.innerHTML = currentCart
       .map((item, idx) => {
-        const qtyTag = item.quantity > 1 ? `${item.quantity} × ` : '';
         const detail =
           item.mode === 'CONSUMO_RECURRENTE'
-            ? `(${qtyTag}${item.netContent}${item.unit})`
+            ? item.unit === 'un'
+              ? `(${item.quantity} un)`
+              : `(${item.quantity} × ${item.netContent}${item.unit})`
             : item.quantity > 1
             ? `(${item.quantity} un)`
-            : '(Uso/Otro)';
+            : '(Ropa/Uso)';
         return `
         <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 text-xs">
           <div>
@@ -1214,6 +1470,8 @@
       $('products-datalist').innerHTML = products.map((p) => `<option value="${p.name}">`).join('');
     }
 
+    updateQuickPantryDropdown(recurrents);
+
     if ($('bulk-suggestions-list')) {
       const bulkCandidates = recurrents.filter((p) => (p.monthlyPurchases || 0) >= 3);
       $('bulk-suggestions-list').innerHTML = bulkCandidates.length
@@ -1271,11 +1529,11 @@
               const total = Math.max(1, Number(p.netContent || current || 1));
               const pct = Math.min(100, Math.round((current / total) * 100));
               const barColor = pct <= 25 ? 'bg-rose-500' : pct <= 50 ? 'bg-amber-500' : 'bg-emerald-500';
-              const stepQty = p.unit === 'un' ? 1 : (p.dailyRate || 100);
+              const stepQty = p.unit === 'un' ? 1 : (p.dailyRate || 40);
               const halfQty = current > 0 ? Math.max(0.1, Math.round((current / 2) * 10) / 10) : 0;
               const lastLog =
                 p.consumptionLog && p.consumptionLog[0]
-                  ? `Último uso: -${p.consumptionLog[0].amount}${p.unit} (${p.consumptionLog[0].date})`
+                  ? `Último uso: -${p.consumptionLog[0].amount} ${p.unit} (${p.consumptionLog[0].date})`
                   : '';
 
               return `
@@ -1284,7 +1542,7 @@
               <div class="min-w-0">
                 <div class="font-extrabold text-slate-900 text-sm truncate">${p.name}</div>
                 <div class="text-xs font-semibold text-slate-600 mt-0.5">
-                  Disponible: <span class="text-slate-900 font-bold">${current} ${p.unit}</span>
+                  Quedan: <span class="text-slate-900 font-bold">${current} ${p.unit}</span>
                   <span class="text-slate-400">de ${total} ${p.unit} (${pct}%)</span>
                 </div>
                 ${lastLog ? `<span class="text-[10px] text-slate-400 block mt-0.5">${lastLog}</span>` : ''}
@@ -1301,7 +1559,7 @@
 
             <div class="grid grid-cols-3 gap-1.5 pt-0.5">
               <button type="button" data-quick-consume="${p.id}" data-amount="${stepQty}" class="py-1.5 px-2 rounded-lg bg-slate-900 text-white text-[11px] font-bold text-center">
-                Usar ${stepQty}${p.unit}
+                Usar ${stepQty} ${p.unit}
               </button>
               <button type="button" data-quick-consume="${p.id}" data-amount="${halfQty}" class="py-1.5 px-2 rounded-lg bg-slate-100 text-slate-800 border border-slate-300 text-[11px] font-bold text-center">
                 Usar Mitad
@@ -1310,18 +1568,6 @@
                 Terminar Todo
               </button>
             </div>
-
-            <details class="text-[11px] text-slate-500">
-              <summary class="cursor-pointer font-semibold text-slate-600 select-none">Elegir cantidad o fecha exacta</summary>
-              <div class="flex items-center gap-1.5 pt-2">
-                <input type="number" id="consume-qty-${p.id}" value="${stepQty}" min="0.1" step="any" class="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white text-slate-900" />
-                <span class="text-[11px] text-slate-500 font-semibold">${p.unit}</span>
-                <input type="date" id="consume-date-${p.id}" value="${selectedDate}" class="flex-1 rounded-lg border border-slate-300 px-2 py-1 text-[11px] bg-white text-slate-900" />
-                <button type="button" data-consume-prod="${p.id}" class="px-2.5 py-1 rounded-lg btn-accent text-[11px] font-bold shrink-0">
-                  Aplicar
-                </button>
-              </div>
-            </details>
           </div>
         `;
             })
@@ -1372,7 +1618,8 @@
 
   function bindEvents() {
     try { ensureCalendarTabAndSection(); } catch (_) {}
-    try { ensureQuantityAndDateInRegister(); } catch (_) {}
+    try { simplifyProductRegistrationUI(); } catch (_) {}
+    try { ensureQuickPantryBar(); } catch (_) {}
     try { ensureEditModals(); } catch (_) {}
     try { ensurePurchaseExtras(); } catch (_) {}
     try { ensureGoogleMapsSettingsCard(); } catch (_) {}
@@ -1562,7 +1809,7 @@
       updateAdvisor();
       savePurchaseDraft();
     });
-    on('item-mode', 'change', toggleItemFields);
+    on('item-kind-simple', 'change', toggleItemFields);
     on('shop-season', 'change', () => {
       updateAdvisor();
       savePurchaseDraft();
@@ -1577,35 +1824,23 @@
       });
     });
 
-    const handleReceiptSelect = async (e) => {
+    on('receipt-camera-input', 'change', async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
+      currentReceipt = await readFileAsReceipt(file);
+      renderReceiptDraftPreview();
+      savePurchaseDraft();
+      showNotice('Foto de boleta cargada.');
+    });
 
-      if (geoReceipt && typeof geoReceipt.readReceiptFile === 'function') {
-        const parsed = await geoReceipt.readReceiptFile(file);
-        currentReceipt = parsed;
-        renderReceiptDraftPreview();
-        savePurchaseDraft();
-        showNotice('Foto/archivo de boleta cargado.');
-      } else {
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          currentReceipt = {
-            name: file.name,
-            mimeType: file.type,
-            size: file.size,
-            dataUrl: file.type && file.type.startsWith('image/') ? ev.target?.result : null
-          };
-          renderReceiptDraftPreview();
-          savePurchaseDraft();
-          showNotice('Foto/archivo de boleta cargado.');
-        };
-        reader.readAsDataURL(file);
-      }
-    };
-
-    on('receipt-camera-input', 'change', handleReceiptSelect);
-    on('receipt-file-input', 'change', handleReceiptSelect);
+    on('receipt-file-input', 'change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      currentReceipt = await readFileAsReceipt(file);
+      renderReceiptDraftPreview();
+      savePurchaseDraft();
+      showNotice('Archivo de boleta cargado.');
+    });
 
     on('receipt-draft-preview', 'click', (e) => {
       const rmBtn = e.target.closest('#btn-remove-draft-receipt');
@@ -1616,6 +1851,27 @@
       renderReceiptDraftPreview();
       savePurchaseDraft();
       showNotice('Boleta quitada.');
+    });
+
+    ['GASTO_RAPIDO', 'INGRESO', 'TRANSFERENCIA'].forEach((modeKey) => {
+      const onFileMode = async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        modeReceipts[modeKey] = await readFileAsReceipt(file);
+        renderModeReceiptPreview(modeKey);
+        showNotice('Boleta adjuntada.');
+      };
+      on(`receipt-cam-${modeKey}`, 'change', onFileMode);
+      on(`receipt-file-${modeKey}`, 'change', onFileMode);
+      on(`receipt-preview-${modeKey}`, 'click', (e) => {
+        const rmBtn = e.target.closest('[data-remove-mode-receipt]');
+        if (!rmBtn) return;
+        modeReceipts[modeKey] = null;
+        if ($(`receipt-cam-${modeKey}`)) $(`receipt-cam-${modeKey}`).value = '';
+        if ($(`receipt-file-${modeKey}`)) $(`receipt-file-${modeKey}`).value = '';
+        renderModeReceiptPreview(modeKey);
+        showNotice('Boleta quitada.');
+      });
     });
 
     on('btn-locate-store', 'click', async () => {
@@ -1641,21 +1897,18 @@
     on('btn-add-cart-item', 'click', () => {
       const name = ($('item-name')?.value || '').trim();
       const price = Number($('item-price')?.value || 0);
-      const quantity = Math.max(1, Number($('item-qty')?.value || 1));
-      const mode = $('item-mode')?.value || 'CONSUMO_RECURRENTE';
-      const netContent = Math.max(0.1, Number($('item-content')?.value || 1));
-      const unit = $('item-unit')?.value || 'un';
+      const cfg = getNormalizedItemConfig();
 
-      if (!name) return showNotice('Ingresa el nombre del producto.', true);
-      if (!price || price <= 0) return showNotice('Ingresa un precio válido.', true);
+      if (!name) return showNotice('Escribe el nombre del producto.', true);
+      if (!price || price <= 0) return showNotice('Escribe el precio.', true);
 
       currentCart.push({
         name,
         price,
-        quantity,
-        mode,
-        netContent,
-        unit,
+        quantity: cfg.quantity,
+        mode: cfg.mode,
+        netContent: cfg.netContent,
+        unit: cfg.unit,
         storeName: ($('shop-store')?.value || '').trim(),
         season: $('shop-season')?.value || 'COMUN'
       });
@@ -1685,7 +1938,7 @@
       const st = store.getState();
       const accId = $('shop-account')?.value;
       const acc = (st.accounts || []).find((a) => String(a.id) === String(accId));
-      if (!acc) return showNotice('Selecciona una cuenta de pago.', true);
+      if (!acc) return showNotice('Selecciona con qué cuenta pagaste.', true);
 
       const itemsSum = currentCart.reduce((s, i) => s + Number(i.price || 0), 0);
       const directName = ($('item-name')?.value || '').trim();
@@ -1701,7 +1954,7 @@
       const finalAmount = Math.max(0, subtotal - discount);
 
       if (!finalAmount || finalAmount <= 0) {
-        return showNotice('Agrega ítems al carrito o indica un monto válido.', true);
+        return showNotice('Agrega al menos un producto o indica un monto.', true);
       }
 
       const txDate = $('shop-date')?.value || selectedDate || new Date().toISOString().split('T')[0];
@@ -1713,18 +1966,19 @@
         geo: currentGeo
       };
 
+      const cfg = getNormalizedItemConfig();
       if (currentCart.length) {
         currentCart.forEach((it) => syncItemToPantry(st, it, meta));
-      } else if ($('item-mode')?.value !== 'DESGASTE_USO' && (directName || /almuerzo/i.test(storeName))) {
+      } else if (cfg.mode !== 'DESGASTE_USO' && (directName || /almuerzo/i.test(storeName))) {
         syncItemToPantry(
           st,
           {
             name: directName || storeName || 'Almuerzo',
             price: finalAmount,
-            quantity: Math.max(1, Number($('item-qty')?.value || 1)),
+            quantity: cfg.quantity,
             mode: 'CONSUMO_RECURRENTE',
-            netContent: Math.max(0.1, Number($('item-content')?.value || 1)),
-            unit: $('item-unit')?.value || 'un',
+            netContent: cfg.netContent,
+            unit: cfg.unit,
             storeName
           },
           meta
@@ -1780,8 +2034,12 @@
       );
       if (!res.ok) return showNotice(res.message, true);
 
+      const st = store.getState();
+      if (modeReceipts.GASTO_RAPIDO && st.transactions && st.transactions[0]) {
+        st.transactions[0].receipt = modeReceipts.GASTO_RAPIDO;
+      }
+
       if (cat === 'Alimentación' || /almuerzo|comida|colaci[oó]n/i.test(note)) {
-        const st = store.getState();
         syncItemToPantry(
           st,
           {
@@ -1795,8 +2053,13 @@
           },
           { storeName: note || 'Almuerzo', date: txDate }
         );
-        store.commit();
       }
+      store.commit();
+
+      modeReceipts.GASTO_RAPIDO = null;
+      if ($(`receipt-cam-GASTO_RAPIDO`)) $(`receipt-cam-GASTO_RAPIDO`).value = '';
+      if ($(`receipt-file-GASTO_RAPIDO`)) $(`receipt-file-GASTO_RAPIDO`).value = '';
+      renderModeReceiptPreview('GASTO_RAPIDO');
 
       if ($('quick-exp-amount')) $('quick-exp-amount').value = '';
       if ($('quick-exp-note')) $('quick-exp-note').value = '';
@@ -1805,7 +2068,7 @@
     });
 
     on('btn-save-income', 'click', () => {
-      if (!finance) return;
+      if (!finance || !store) return;
       const res = finance.addSimpleTransaction(
         'INGRESO',
         $('inc-account')?.value,
@@ -1815,13 +2078,25 @@
         $('inc-date')?.value || selectedDate
       );
       if (!res.ok) return showNotice(res.message, true);
+
+      const st = store.getState();
+      if (modeReceipts.INGRESO && st.transactions && st.transactions[0]) {
+        st.transactions[0].receipt = modeReceipts.INGRESO;
+        store.commit();
+      }
+      modeReceipts.INGRESO = null;
+      if ($(`receipt-cam-INGRESO`)) $(`receipt-cam-INGRESO`).value = '';
+      if ($(`receipt-file-INGRESO`)) $(`receipt-file-INGRESO`).value = '';
+      renderModeReceiptPreview('INGRESO');
+
       if ($('inc-amount')) $('inc-amount').value = '';
       if ($('inc-note')) $('inc-note').value = '';
+      renderAll();
       showNotice('Ingreso registrado.');
     });
 
     on('btn-execute-transfer', 'click', () => {
-      if (!finance) return;
+      if (!finance || !store) return;
       const res = finance.transferBetweenAccounts(
         $('trf-from')?.value,
         $('trf-to')?.value,
@@ -1830,9 +2105,51 @@
         $('trf-date')?.value || selectedDate
       );
       if (!res.ok) return showNotice(res.message, true);
+
+      const st = store.getState();
+      if (modeReceipts.TRANSFERENCIA && st.transactions && st.transactions[0]) {
+        st.transactions[0].receipt = modeReceipts.TRANSFERENCIA;
+        store.commit();
+      }
+      modeReceipts.TRANSFERENCIA = null;
+      if ($(`receipt-cam-TRANSFERENCIA`)) $(`receipt-cam-TRANSFERENCIA`).value = '';
+      if ($(`receipt-file-TRANSFERENCIA`)) $(`receipt-file-TRANSFERENCIA`).value = '';
+      renderModeReceiptPreview('TRANSFERENCIA');
+
       if ($('trf-amount')) $('trf-amount').value = '';
       if ($('trf-note')) $('trf-note').value = '';
+      renderAll();
       showNotice('Transferencia ejecutada.');
+    });
+
+    on('quick-pantry-select', 'change', () => {
+      if (!store) return;
+      const pid = $('quick-pantry-select')?.value;
+      const prod = (store.getState().products || []).find((p) => String(p.id) === String(pid));
+      if (!prod) return;
+      if ($('quick-pantry-unit-label')) $('quick-pantry-unit-label').textContent = prod.unit || 'un';
+      if ($('quick-pantry-avail-hint')) {
+        $('quick-pantry-avail-hint').textContent = `Disponible: ${prod.stockCurrent} ${prod.unit}`;
+      }
+      const amtInput = $('quick-pantry-amount');
+      if (amtInput) {
+        amtInput.value = prod.unit === 'un' ? 1 : prod.dailyRate || 40;
+        amtInput.dataset.prodId = String(prod.id);
+        delete amtInput.dataset.touched;
+      }
+    });
+
+    on('quick-pantry-amount', 'input', () => {
+      const amtInput = $('quick-pantry-amount');
+      if (amtInput) amtInput.dataset.touched = '1';
+    });
+
+    on('btn-quick-pantry-apply', 'click', () => {
+      const pid = $('quick-pantry-select')?.value;
+      const amount = Number($('quick-pantry-amount')?.value || 0);
+      if (!pid) return showNotice('Elige un producto de la lista.', true);
+      if (!amount || amount <= 0) return showNotice('Escribe cuánto usaste.', true);
+      applyProductConsumption(pid, amount, selectedDate);
     });
 
     on('pantry-stock-list', 'click', (e) => {
@@ -1841,15 +2158,6 @@
         const pid = quickBtn.getAttribute('data-quick-consume');
         const amount = Number(quickBtn.getAttribute('data-amount') || 0);
         applyProductConsumption(pid, amount, selectedDate);
-        return;
-      }
-
-      const consumeBtn = e.target.closest('[data-consume-prod]');
-      if (consumeBtn) {
-        const pid = consumeBtn.getAttribute('data-consume-prod');
-        const qty = Number($(`consume-qty-${pid}`)?.value || 0);
-        const cDate = $(`consume-date-${pid}`)?.value || selectedDate;
-        applyProductConsumption(pid, qty, cDate);
         return;
       }
 
@@ -1897,6 +2205,7 @@
       btn.addEventListener('click', () => {
         const t = btn.getAttribute('data-theme');
         applyTheme(t);
+        setTxMode(activeTxMode);
         showNotice(`Tema ${t} aplicado.`);
       });
     });
