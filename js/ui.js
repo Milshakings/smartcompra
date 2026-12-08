@@ -51,11 +51,11 @@
   };
 
   let currentCart = [];
-  let currentReceipt = null;
+  let currentReceipts = [];
   const modeReceipts = {
-    GASTO_RAPIDO: null,
-    INGRESO: null,
-    TRANSFERENCIA: null
+    GASTO_RAPIDO: [],
+    INGRESO: [],
+    TRANSFERENCIA: []
   };
   let currentGeo = null;
   let activeTab = 'cuentas';
@@ -157,64 +157,80 @@
     } catch (_) {}
   }
 
-  function renderReceiptBox(receiptObj, statusId, previewId, removeBtnAttr) {
+  function normalizeReceiptList(val) {
+    if (!val) return [];
+    if (Array.isArray(val)) return val.filter(Boolean);
+    return [val];
+  }
+
+  function renderReceiptGallery(list, statusId, previewId, scopeType, modeKey) {
     const statusEl = $(statusId);
     const previewWrap = $(previewId);
     if (!statusEl || !previewWrap) return;
 
-    if (!receiptObj) {
+    const items = normalizeReceiptList(list);
+    if (!items.length) {
       statusEl.textContent = '';
       previewWrap.innerHTML = '';
       previewWrap.classList.add('hidden');
       return;
     }
 
-    statusEl.textContent = `📎 ${receiptObj.name || 'Boleta adjunta'}`;
+    statusEl.textContent = `📎 ${items.length} foto(s)/archivo(s) adjunto(s)`;
     previewWrap.classList.remove('hidden');
 
-    if (receiptObj.dataUrl) {
-      previewWrap.innerHTML = `
-        <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-white p-1.5">
-          <img src="${receiptObj.dataUrl}" alt="Vista previa boleta" class="w-full max-h-44 object-contain rounded-lg bg-slate-100" />
-          <div class="flex items-center justify-between pt-1.5 px-1 text-[11px]">
-            <span class="text-slate-600 font-semibold truncate">${receiptObj.name || 'Foto de boleta'}</span>
-            <button type="button" ${removeBtnAttr} class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">
-              ✕ Quitar
-            </button>
-          </div>
-        </div>
-      `;
-    } else {
-      previewWrap.innerHTML = `
-        <div class="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-          <span class="font-semibold text-slate-700 truncate">📄 ${receiptObj.name || 'Documento adjunto'}</span>
-          <button type="button" ${removeBtnAttr} class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">
-            ✕ Quitar
-          </button>
-        </div>
-      `;
-    }
+    previewWrap.innerHTML = `
+      <div class="grid grid-cols-2 gap-2">
+        ${items
+          .map((item, idx) => {
+            const rmAttrs =
+              scopeType === 'draft'
+                ? `data-rm-draft-idx="${idx}"`
+                : `data-rm-mode="${modeKey}" data-rm-idx="${idx}"`;
+            if (item.dataUrl) {
+              return `
+              <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-white p-1.5">
+                <img src="${item.dataUrl}" alt="${item.name || 'Boleta'}" class="w-full h-24 object-cover rounded-lg bg-slate-100" />
+                <div class="flex items-center justify-between gap-1 pt-1 text-[10px]">
+                  <span class="text-slate-600 font-semibold truncate">${item.name || 'Foto'}</span>
+                  <button type="button" ${rmAttrs} class="text-rose-600 font-bold px-1.5 py-0.5 rounded bg-rose-50 shrink-0">✕</button>
+                </div>
+              </div>
+            `;
+            }
+            return `
+            <div class="rounded-xl border border-slate-200 bg-white p-2 flex items-center justify-between gap-1 text-[10px]">
+              <span class="font-semibold text-slate-700 truncate">📄 ${item.name || 'Archivo'}</span>
+              <button type="button" ${rmAttrs} class="text-rose-600 font-bold px-1.5 py-0.5 rounded bg-rose-50 shrink-0">✕</button>
+            </div>
+          `;
+          })
+          .join('')}
+      </div>
+    `;
   }
 
   function renderReceiptDraftPreview() {
-    renderReceiptBox(
-      currentReceipt,
+    renderReceiptGallery(
+      currentReceipts,
       'receipt-file-status',
       'receipt-draft-preview',
-      'id="btn-remove-draft-receipt"'
+      'draft',
+      null
     );
   }
 
   function renderModeReceiptPreview(modeKey) {
-    renderReceiptBox(
+    renderReceiptGallery(
       modeReceipts[modeKey],
       `receipt-status-${modeKey}`,
       `receipt-preview-${modeKey}`,
-      `data-remove-mode-receipt="${modeKey}"`
+      'mode',
+      modeKey
     );
   }
 
-  function readFileAsReceipt(file) {
+  function readSingleFile(file) {
     return new Promise((resolve) => {
       if (!file) return resolve(null);
       if (geoReceipt && typeof geoReceipt.readReceiptFile === 'function') {
@@ -233,6 +249,16 @@
       reader.onerror = () => resolve(null);
       reader.readAsDataURL(file);
     });
+  }
+
+  async function readFilesAsList(fileList) {
+    const arr = Array.from(fileList || []);
+    const results = [];
+    for (const f of arr) {
+      const parsed = await readSingleFile(f);
+      if (parsed) results.push(parsed);
+    }
+    return results;
   }
 
   function savePurchaseDraft() {
@@ -254,7 +280,7 @@
         itemUnit: $('item-unit')?.value || 'un',
         cart: currentCart,
         geo: currentGeo,
-        receipt: currentReceipt
+        receipts: currentReceipts
       };
       localStorage.setItem(PURCHASE_DRAFT_KEY, JSON.stringify(draft));
     } catch (_) {}
@@ -262,7 +288,7 @@
 
   function clearPurchaseDraft() {
     currentCart = [];
-    currentReceipt = null;
+    currentReceipts = [];
     currentGeo = null;
     if ($('shop-store')) $('shop-store').value = '';
     if ($('shop-subtotal')) $('shop-subtotal').value = '';
@@ -293,7 +319,11 @@
 
       if (Array.isArray(d.cart)) currentCart = d.cart;
       if (d.geo) currentGeo = d.geo;
-      if (d.receipt) currentReceipt = d.receipt;
+      if (Array.isArray(d.receipts)) {
+        currentReceipts = d.receipts;
+      } else if (d.receipt) {
+        currentReceipts = [d.receipt];
+      }
 
       if (d.accountId && $('shop-account')) {
         const sel = $('shop-account');
@@ -378,6 +408,49 @@
     }
   }
 
+  function addExistingPantryItem(name, stockVal, unitVal, stepVal) {
+    if (!store) return;
+    const cleanName = String(name || '').trim();
+    const stock = Math.max(0.01, Number(stockVal || 0));
+    const unit = unitVal || 'un';
+    const step = Math.max(0.01, Number(stepVal || (unit === 'un' ? 1 : 40)));
+
+    if (!cleanName) return showNotice('Escribe el nombre del producto.', true);
+    if (!stock || stock <= 0) return showNotice('Indica cuánto tienes actualmente.', true);
+
+    const st = store.getState();
+    st.products = Array.isArray(st.products) ? st.products : [];
+
+    const existing = st.products.find(
+      (p) => p.mode === 'CONSUMO_RECURRENTE' && String(p.name || '').toLowerCase() === cleanName.toLowerCase()
+    );
+
+    if (existing) {
+      existing.stockCurrent = Math.round((Number(existing.stockCurrent || 0) + stock) * 100) / 100;
+      existing.netContent = Math.max(Number(existing.netContent || 0), existing.stockCurrent);
+      existing.unit = unit;
+      existing.dailyRate = step;
+    } else {
+      st.products.unshift({
+        id: 'prod_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        name: cleanName,
+        mode: 'CONSUMO_RECURRENTE',
+        stockCurrent: stock,
+        stockMin: Math.max(1, Math.round(stock * 0.2)),
+        netContent: stock,
+        unit,
+        dailyRate: step,
+        monthlyPurchases: 0,
+        priceHistory: [],
+        consumptionLog: []
+      });
+    }
+
+    store.commit();
+    renderAll();
+    showNotice(`${cleanName} agregado a tu despensa (${stock} ${unit}).`);
+  }
+
   function applyProductConsumption(prodId, amountToConsume, consumeDate) {
     if (!store) return;
     const st = store.getState();
@@ -408,7 +481,7 @@
     if (nextStock === 0) {
       showNotice(`✅ ${prod.name} terminado (pasó a Lista de Reposición).`);
     } else {
-      showNotice(`Usaste ${roundedUsed} ${prod.unit} de ${prod.name} (quedan ${nextStock} ${prod.unit}).`);
+      showNotice(`Descontaste ${roundedUsed} ${prod.unit} de ${prod.name} (quedan ${nextStock} ${prod.unit}).`);
     }
   }
 
@@ -470,14 +543,19 @@
     if ($('edit-tx-date')) $('edit-tx-date').value = tx.date || selectedDate;
     if ($('edit-tx-remove-receipt')) $('edit-tx-remove-receipt').checked = false;
 
+    const list = normalizeReceiptList(tx.receipts || tx.receipt);
     const prevBox = $('edit-tx-receipt-preview');
     if (prevBox) {
-      if (tx.receipt && tx.receipt.dataUrl) {
-        prevBox.innerHTML = `<img src="${tx.receipt.dataUrl}" alt="Boleta" class="w-full max-h-36 object-contain rounded-lg border border-slate-200 bg-slate-50" /><div class="text-[11px] text-slate-500 mt-1">${tx.receipt.name || 'Boleta'}</div>`;
-      } else if (tx.receipt) {
-        prevBox.innerHTML = `<div class="text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-200">Adjunto actual: <strong>${tx.receipt.name || 'Boleta'}</strong></div>`;
+      if (list.length) {
+        prevBox.innerHTML = `<div class="grid grid-cols-2 gap-1.5">${list
+          .map((r) =>
+            r.dataUrl
+              ? `<img src="${r.dataUrl}" alt="${r.name || 'Boleta'}" class="w-full h-24 object-cover rounded-lg border border-slate-200 bg-slate-50" />`
+              : `<div class="text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-200 truncate">📄 ${r.name || 'Boleta'}</div>`
+          )
+          .join('')}</div>`;
       } else {
-        prevBox.innerHTML = `<div class="text-[11px] text-slate-400">Sin boleta adjunta.</div>`;
+        prevBox.innerHTML = `<div class="text-[11px] text-slate-400">Sin boletas adjuntas.</div>`;
       }
     }
 
@@ -516,86 +594,86 @@
 
   function simplifyProductRegistrationUI() {
     const purchaseForm = $('form-COMPRA_DETALLADA');
-    if (!purchaseForm) return;
-
-    if (!$('shop-date')) {
-      const storeInput = $('shop-store');
-      const anchor = storeInput?.parentElement?.parentElement || purchaseForm;
-      const dateWrap = document.createElement('div');
-      dateWrap.innerHTML = `
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha de compra</label>
-        <input type="date" id="shop-date" value="${selectedDate}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
-      `;
-      anchor.appendChild(dateWrap);
-    }
-
-    const oldModeSel = $('item-mode');
-    if (oldModeSel && !$('item-kind-simple')) {
-      const modeParent = oldModeSel.parentElement;
-      oldModeSel.classList.add('hidden');
-      const label = modeParent.querySelector('label');
-      if (label) label.textContent = '¿Qué tipo de producto es?';
-
-      const simpleSel = document.createElement('select');
-      simpleSel.id = 'item-kind-simple';
-      simpleSel.className = 'w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white font-semibold text-slate-800';
-      simpleSel.innerHTML = `
-        <option value="UNIT_ITEM">📦 Por unidades / botellas / cajas (Ej: Agua, Leche Protein, Huevos)</option>
-        <option value="WEIGHT_ITEM">⚖️ Por peso o litros (Ej: Almendras 500 g, Aceite 1 L)</option>
-        <option value="WEAR_ITEM">👕 Ropa, calzado o artículo de uso</option>
-      `;
-      modeParent.appendChild(simpleSel);
-    }
-
-    const nameInput = $('item-name');
-    if (nameInput) {
-      nameInput.placeholder = 'Ej: Agua, Leche Protein, Huevos, Almendras...';
-    }
-
-    const priceInput = $('item-price');
-    if (priceInput && !$('item-qty')) {
-      const grid = priceInput.closest('.grid');
-      if (grid) {
-        grid.className = 'grid grid-cols-2 gap-2';
-        const qtyWrap = document.createElement('div');
-        qtyWrap.innerHTML = `
-          <label id="lbl-item-qty" class="block text-[11px] font-semibold text-slate-600 mb-1">¿Cuántas unidades/botellas?</label>
-          <input type="number" id="item-qty" value="1" min="1" step="1" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+    if (purchaseForm) {
+      if (!$('shop-date')) {
+        const storeInput = $('shop-store');
+        const anchor = storeInput?.parentElement?.parentElement || purchaseForm;
+        const dateWrap = document.createElement('div');
+        dateWrap.innerHTML = `
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha de compra</label>
+          <input type="date" id="shop-date" value="${selectedDate}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
         `;
-        grid.insertBefore(qtyWrap, priceInput.parentElement);
-
-        const priceLabel = priceInput.parentElement.querySelector('label');
-        if (priceLabel) priceLabel.textContent = 'Precio total ($)';
+        anchor.appendChild(dateWrap);
       }
-    }
 
-    const contentField = $('field-net-content');
-    const unitField = $('field-unit');
-    if (contentField) {
-      const lbl = contentField.querySelector('label');
-      if (lbl) lbl.textContent = 'Peso o volumen de cada uno';
-    }
-    if (unitField) {
-      const lbl = unitField.querySelector('label');
-      if (lbl) lbl.textContent = 'Medida';
-      const unitSel = $('item-unit');
-      if (unitSel) {
-        unitSel.innerHTML = `
-          <option value="g">g (gramos)</option>
-          <option value="kg">kg (kilos)</option>
-          <option value="ml">ml (mililitros)</option>
-          <option value="L">L (litros)</option>
+      const oldModeSel = $('item-mode');
+      if (oldModeSel && !$('item-kind-simple')) {
+        const modeParent = oldModeSel.parentElement;
+        oldModeSel.classList.add('hidden');
+        const label = modeParent.querySelector('label');
+        if (label) label.textContent = '¿Qué tipo de producto es?';
+
+        const simpleSel = document.createElement('select');
+        simpleSel.id = 'item-kind-simple';
+        simpleSel.className = 'w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white font-semibold text-slate-800';
+        simpleSel.innerHTML = `
+          <option value="UNIT_ITEM">📦 Por unidades / botellas / cajas (Ej: Agua, Leche Protein, Huevos)</option>
+          <option value="WEIGHT_ITEM">⚖️ Por peso o litros (Ej: Almendras 500 g, Aceite 1 L)</option>
+          <option value="WEAR_ITEM">👕 Ropa, calzado o artículo de uso</option>
         `;
+        modeParent.appendChild(simpleSel);
       }
-    }
 
-    if (!$('item-helper-hint') && priceInput) {
-      const hint = document.createElement('div');
-      hint.id = 'item-helper-hint';
-      hint.className = 'text-[11px] text-slate-500 bg-slate-100/80 px-2.5 py-1.5 rounded-lg';
-      hint.textContent = '💡 Ej: si compraste 6 botellas de agua o 12 huevos, pon 6 o 12 en cantidad.';
-      const targetBox = priceInput.closest('.grid')?.parentElement;
-      if (targetBox) targetBox.appendChild(hint);
+      const nameInput = $('item-name');
+      if (nameInput) {
+        nameInput.placeholder = 'Ej: Agua, Leche Protein, Huevos, Almendras...';
+      }
+
+      const priceInput = $('item-price');
+      if (priceInput && !$('item-qty')) {
+        const grid = priceInput.closest('.grid');
+        if (grid) {
+          grid.className = 'grid grid-cols-2 gap-2';
+          const qtyWrap = document.createElement('div');
+          qtyWrap.innerHTML = `
+            <label id="lbl-item-qty" class="block text-[11px] font-semibold text-slate-600 mb-1">¿Cuántas unidades/botellas?</label>
+            <input type="number" id="item-qty" value="1" min="1" step="1" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+          `;
+          grid.insertBefore(qtyWrap, priceInput.parentElement);
+
+          const priceLabel = priceInput.parentElement.querySelector('label');
+          if (priceLabel) priceLabel.textContent = 'Precio total ($)';
+        }
+      }
+
+      const contentField = $('field-net-content');
+      const unitField = $('field-unit');
+      if (contentField) {
+        const lbl = contentField.querySelector('label');
+        if (lbl) lbl.textContent = 'Peso o volumen de cada uno';
+      }
+      if (unitField) {
+        const lbl = unitField.querySelector('label');
+        if (lbl) lbl.textContent = 'Medida';
+        const unitSel = $('item-unit');
+        if (unitSel) {
+          unitSel.innerHTML = `
+            <option value="g">g (gramos)</option>
+            <option value="kg">kg (kilos)</option>
+            <option value="ml">ml (mililitros)</option>
+            <option value="L">L (litros)</option>
+          `;
+        }
+      }
+
+      if (!$('item-helper-hint') && priceInput) {
+        const hint = document.createElement('div');
+        hint.id = 'item-helper-hint';
+        hint.className = 'text-[11px] text-slate-500 bg-slate-100/80 px-2.5 py-1.5 rounded-lg';
+        hint.textContent = '💡 Ej: si compraste 6 botellas de agua o 12 huevos, pon 6 o 12.';
+        const targetBox = priceInput.closest('.grid')?.parentElement;
+        if (targetBox) targetBox.appendChild(hint);
+      }
     }
 
     [
@@ -625,15 +703,15 @@
         recBox.id = `receipt-box-${modeKey}`;
         recBox.className = 'bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5';
         recBox.innerHTML = `
-          <label class="block text-[11px] font-semibold text-slate-600">Foto o Archivo de Boleta / Comprobante</label>
+          <label class="block text-[11px] font-semibold text-slate-600">Fotos o Archivos de Boleta (puedes subir varias)</label>
           <div class="flex gap-2">
             <label class="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 text-center cursor-pointer">
-              📷 Foto Boleta
-              <input type="file" id="receipt-cam-${modeKey}" accept="image/*" capture="environment" class="hidden" />
+              📷 Sacar / Elegir Fotos
+              <input type="file" id="receipt-cam-${modeKey}" accept="image/*" capture="environment" multiple class="hidden" />
             </label>
             <label class="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 text-center cursor-pointer">
-              📎 Archivo
-              <input type="file" id="receipt-file-${modeKey}" accept="image/*,.pdf" class="hidden" />
+              📎 Archivos
+              <input type="file" id="receipt-file-${modeKey}" accept="image/*,.pdf" multiple class="hidden" />
             </label>
           </div>
           <div id="receipt-status-${modeKey}" class="text-[11px] text-slate-500"></div>
@@ -651,30 +729,64 @@
 
   function ensureQuickPantryBar() {
     const pantryList = $('pantry-stock-list');
-    if (!pantryList || $('quick-pantry-consume-card')) return;
+    if (!pantryList) return;
 
-    const card = document.createElement('div');
-    card.id = 'quick-pantry-consume-card';
-    card.className = 'bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5 mb-3';
-    card.innerHTML = `
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-extrabold text-slate-800">⚡ Descontar lo que usaste hoy</span>
-        <span id="quick-pantry-avail-hint" class="text-[11px] font-semibold text-slate-500"></span>
-      </div>
-      <div class="space-y-2">
+    if (!$('add-existing-pantry-card')) {
+      const addCard = document.createElement('div');
+      addCard.id = 'add-existing-pantry-card';
+      addCard.className = 'bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2 mb-3';
+      addCard.innerHTML = `
+        <div class="text-xs font-extrabold text-slate-800">➕ Anotar producto que ya tienes en casa</div>
+        <input type="text" id="existing-pantry-name" placeholder="Ej: Huevos, Almendras, Agua..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Stock actual</label>
+            <input type="number" id="existing-pantry-stock" value="1" min="0.1" step="any" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Medida</label>
+            <select id="existing-pantry-unit" class="w-full rounded-xl border border-slate-300 px-2 py-1.5 text-xs bg-white font-semibold">
+              <option value="un">un</option>
+              <option value="g">g</option>
+              <option value="ml">ml</option>
+              <option value="kg">kg</option>
+              <option value="L">L</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Uso habitual</label>
+            <input type="number" id="existing-pantry-step" value="1" min="0.1" step="any" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+          </div>
+        </div>
+        <button type="button" id="btn-add-existing-pantry" class="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
+          Guardar en Despensa
+        </button>
+      `;
+      pantryList.parentElement.insertBefore(addCard, pantryList);
+    }
+
+    if (!$('quick-pantry-consume-card')) {
+      const card = document.createElement('div');
+      card.id = 'quick-pantry-consume-card';
+      card.className = 'bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5 mb-3';
+      card.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-slate-800">⚡ Descontar lo que usaste</span>
+          <span id="quick-pantry-avail-hint" class="text-[11px] font-semibold text-slate-500"></span>
+        </div>
         <select id="quick-pantry-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white font-bold text-slate-800">
           <option value="">Selecciona un producto...</option>
         </select>
         <div class="flex items-center gap-2">
-          <input type="number" id="quick-pantry-amount" value="1" min="0.1" step="any" placeholder="Cantidad" class="w-24 rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white font-bold text-slate-900" />
+          <input type="number" id="quick-pantry-amount" value="1" min="0.1" step="any" placeholder="Ej: 1 o 40" class="w-24 rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white font-bold text-slate-900" />
           <span id="quick-pantry-unit-label" class="text-xs font-bold text-slate-600 min-w-[28px]">un</span>
           <button type="button" id="btn-quick-pantry-apply" class="flex-1 py-2 px-3 rounded-xl btn-accent text-xs font-bold text-center">
-            Descontar uso
+            Descontar
           </button>
         </div>
-      </div>
-    `;
-    pantryList.parentElement.insertBefore(card, pantryList);
+      `;
+      pantryList.parentElement.insertBefore(card, pantryList);
+    }
   }
 
   function updateQuickPantryDropdown(recurrents) {
@@ -686,7 +798,7 @@
       ? recurrents
           .map(
             (p) =>
-              `<option value="${p.id}">${p.name} (quedan ${p.stockCurrent} ${p.unit})</option>`
+              `<option value="${p.id}">${p.name} — stock: ${p.stockCurrent} ${p.unit}</option>`
           )
           .join('')
       : `<option value="">Sin productos en despensa</option>`;
@@ -699,7 +811,7 @@
     if (activeProd) {
       if ($('quick-pantry-unit-label')) $('quick-pantry-unit-label').textContent = activeProd.unit || 'un';
       if ($('quick-pantry-avail-hint')) {
-        $('quick-pantry-avail-hint').textContent = `Disponible: ${activeProd.stockCurrent} ${activeProd.unit}`;
+        $('quick-pantry-avail-hint').textContent = `Stock actual: ${activeProd.stockCurrent} ${activeProd.unit}`;
       }
       const amtInput = $('quick-pantry-amount');
       if (amtInput && (!amtInput.dataset.touched || amtInput.dataset.prodId !== String(activeProd.id))) {
@@ -839,7 +951,7 @@
                 <input type="number" id="edit-prod-min" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
               </div>
               <div>
-                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Uso/día</label>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Uso habitual</label>
                 <input type="number" id="edit-prod-rate" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
               </div>
             </div>
@@ -888,7 +1000,7 @@
             <div id="edit-tx-receipt-preview"></div>
             <label class="flex items-center gap-2 text-xs text-rose-600 font-semibold">
               <input type="checkbox" id="edit-tx-remove-receipt" class="rounded border-slate-300" />
-              <span>Quitar boleta adjunta</span>
+              <span>Quitar boletas adjuntas</span>
             </label>
             <button type="button" id="btn-save-edit-tx" class="w-full py-2.5 btn-accent rounded-xl text-xs font-bold">
               Guardar Cambios
@@ -900,7 +1012,7 @@
       <div id="modal-receipt-preview" class="hidden fixed inset-0 z-50 bg-slate-900/75 flex items-center justify-center p-4">
         <div class="bg-white rounded-2xl w-full max-w-sm p-4 space-y-3 shadow-xl">
           <div class="flex justify-between items-center border-b border-slate-100 pb-2">
-            <h3 class="font-bold text-slate-800 text-sm">Boleta Adjunta</h3>
+            <h3 class="font-bold text-slate-800 text-sm">Boletas Adjuntas</h3>
             <button type="button" id="btn-close-receipt-preview" class="text-slate-400 hover:text-slate-700 font-bold px-2">✕</button>
           </div>
           <div id="receipt-modal-body" class="text-xs text-slate-700 max-h-96 overflow-auto space-y-2"></div>
@@ -948,15 +1060,15 @@
       </div>
 
       <div class="space-y-1.5">
-        <label class="block text-[11px] font-semibold text-slate-600">Foto o Archivo de Boleta</label>
+        <label class="block text-[11px] font-semibold text-slate-600">Fotos o Archivos de Boleta (puedes subir varias)</label>
         <div class="flex gap-2">
           <label class="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 text-center cursor-pointer">
-            📷 Foto Boleta
-            <input type="file" id="receipt-camera-input" accept="image/*" capture="environment" class="hidden" />
+            📷 Sacar / Elegir Fotos
+            <input type="file" id="receipt-camera-input" accept="image/*" capture="environment" multiple class="hidden" />
           </label>
           <label class="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 text-center cursor-pointer">
-            📎 Archivo
-            <input type="file" id="receipt-file-input" accept="image/*,.pdf" class="hidden" />
+            📎 Archivos
+            <input type="file" id="receipt-file-input" accept="image/*,.pdf" multiple class="hidden" />
           </label>
         </div>
         <div id="receipt-file-status" class="text-[11px] text-slate-500"></div>
@@ -1049,15 +1161,20 @@
 
   function openReceiptPreview(txId) {
     if (!store) return;
-    const tx = store.getState().transactions.find((t) => t.id === txId);
-    if (!tx || !tx.receipt) return;
+    const tx = store.getState().transactions.find((t) => String(t.id) === String(txId));
+    if (!tx) return;
+    const list = normalizeReceiptList(tx.receipts || tx.receipt);
+    if (!list.length) return;
+
     const body = $('receipt-modal-body');
     if (!body) return;
-    if (tx.receipt.dataUrl) {
-      body.innerHTML = `<img src="${tx.receipt.dataUrl}" alt="Boleta" class="w-full rounded-xl border border-slate-200" /><div class="text-[11px] text-slate-500">${tx.receipt.name || 'Boleta'}</div>`;
-    } else {
-      body.innerHTML = `<div class="p-3 bg-slate-50 rounded-xl border border-slate-200">Archivo adjunto: <strong>${tx.receipt.name || 'Documento'}</strong> (${tx.receipt.mimeType || 'archivo'})</div>`;
-    }
+    body.innerHTML = list
+      .map((r) =>
+        r.dataUrl
+          ? `<div class="space-y-1"><img src="${r.dataUrl}" alt="${r.name || 'Boleta'}" class="w-full rounded-xl border border-slate-200" /><div class="text-[11px] text-slate-500">${r.name || 'Boleta'}</div></div>`
+          : `<div class="p-3 bg-slate-50 rounded-xl border border-slate-200">Archivo: <strong>${r.name || 'Documento'}</strong></div>`
+      )
+      .join('');
     toggleModal('modal-receipt-preview', true);
   }
 
@@ -1443,8 +1560,9 @@
           const isInc = t.type === 'INGRESO';
           const color = isTrf ? 'text-indigo-600' : isInc ? 'text-emerald-600' : 'text-rose-600';
           const sign = isTrf ? '🔄 ' : isInc ? '+' : '-';
-          const receiptBtn = t.receipt
-            ? `<button type="button" data-view-receipt="${t.id}" class="inline-flex items-center gap-1 text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">🧾 Boleta</button>`
+          const rList = normalizeReceiptList(t.receipts || t.receipt);
+          const receiptBtn = rList.length
+            ? `<button type="button" data-view-receipt="${t.id}" class="inline-flex items-center gap-1 text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">🧾 Boletas (${rList.length})</button>`
             : '';
           return `
           <div class="py-2 flex items-center justify-between text-xs gap-2">
@@ -1529,21 +1647,19 @@
               const total = Math.max(1, Number(p.netContent || current || 1));
               const pct = Math.min(100, Math.round((current / total) * 100));
               const barColor = pct <= 25 ? 'bg-rose-500' : pct <= 50 ? 'bg-amber-500' : 'bg-emerald-500';
-              const stepQty = p.unit === 'un' ? 1 : (p.dailyRate || 40);
-              const halfQty = current > 0 ? Math.max(0.1, Math.round((current / 2) * 10) / 10) : 0;
               const lastLog =
                 p.consumptionLog && p.consumptionLog[0]
-                  ? `Último uso: -${p.consumptionLog[0].amount} ${p.unit} (${p.consumptionLog[0].date})`
+                  ? `Último descuento: -${p.consumptionLog[0].amount} ${p.unit} (${p.consumptionLog[0].date})`
                   : '';
 
               return `
-          <div class="border border-slate-200 rounded-xl p-3 bg-white space-y-2.5">
+          <div class="border border-slate-200 rounded-xl p-3 bg-white space-y-2">
             <div class="flex justify-between items-start text-xs gap-2">
               <div class="min-w-0">
                 <div class="font-extrabold text-slate-900 text-sm truncate">${p.name}</div>
                 <div class="text-xs font-semibold text-slate-600 mt-0.5">
-                  Quedan: <span class="text-slate-900 font-bold">${current} ${p.unit}</span>
-                  <span class="text-slate-400">de ${total} ${p.unit} (${pct}%)</span>
+                  Stock actual: <span class="text-slate-900 font-bold">${current} ${p.unit}</span>
+                  <span class="text-slate-400">(${pct}%)</span>
                 </div>
                 ${lastLog ? `<span class="text-[10px] text-slate-400 block mt-0.5">${lastLog}</span>` : ''}
               </div>
@@ -1553,20 +1669,8 @@
               </div>
             </div>
 
-            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
               <div class="${barColor} h-full rounded-full transition-all" style="width: ${pct}%"></div>
-            </div>
-
-            <div class="grid grid-cols-3 gap-1.5 pt-0.5">
-              <button type="button" data-quick-consume="${p.id}" data-amount="${stepQty}" class="py-1.5 px-2 rounded-lg bg-slate-900 text-white text-[11px] font-bold text-center">
-                Usar ${stepQty} ${p.unit}
-              </button>
-              <button type="button" data-quick-consume="${p.id}" data-amount="${halfQty}" class="py-1.5 px-2 rounded-lg bg-slate-100 text-slate-800 border border-slate-300 text-[11px] font-bold text-center">
-                Usar Mitad
-              </button>
-              <button type="button" data-quick-consume="${p.id}" data-amount="${current}" class="py-1.5 px-2 rounded-lg bg-amber-50 text-amber-900 border border-amber-300 text-[11px] font-bold text-center">
-                Terminar Todo
-              </button>
             </div>
           </div>
         `;
@@ -1742,7 +1846,10 @@
       tx.amount = newAmount;
       tx.category = newCat;
       tx.date = newDate;
-      if (removeReceipt) tx.receipt = null;
+      if (removeReceipt) {
+        tx.receipt = null;
+        tx.receipts = [];
+      }
       applyTxBalance(st, tx);
 
       st.transactions.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
@@ -1824,53 +1931,53 @@
       });
     });
 
-    on('receipt-camera-input', 'change', async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      currentReceipt = await readFileAsReceipt(file);
+    const handleDraftFiles = async (e) => {
+      const files = e.target.files;
+      if (!files || !files.length) return;
+      const added = await readFilesAsList(files);
+      currentReceipts = currentReceipts.concat(added);
+      e.target.value = '';
       renderReceiptDraftPreview();
       savePurchaseDraft();
-      showNotice('Foto de boleta cargada.');
-    });
+      showNotice(`${added.length} foto(s)/archivo(s) agregado(s).`);
+    };
 
-    on('receipt-file-input', 'change', async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      currentReceipt = await readFileAsReceipt(file);
-      renderReceiptDraftPreview();
-      savePurchaseDraft();
-      showNotice('Archivo de boleta cargado.');
-    });
+    on('receipt-camera-input', 'change', handleDraftFiles);
+    on('receipt-file-input', 'change', handleDraftFiles);
 
     on('receipt-draft-preview', 'click', (e) => {
-      const rmBtn = e.target.closest('#btn-remove-draft-receipt');
+      const rmBtn = e.target.closest('[data-rm-draft-idx]');
       if (!rmBtn) return;
-      currentReceipt = null;
-      if ($('receipt-camera-input')) $('receipt-camera-input').value = '';
-      if ($('receipt-file-input')) $('receipt-file-input').value = '';
-      renderReceiptDraftPreview();
-      savePurchaseDraft();
-      showNotice('Boleta quitada.');
+      const idx = Number(rmBtn.getAttribute('data-rm-draft-idx'));
+      if (!Number.isNaN(idx)) {
+        currentReceipts.splice(idx, 1);
+        renderReceiptDraftPreview();
+        savePurchaseDraft();
+        showNotice('Foto quitada.');
+      }
     });
 
     ['GASTO_RAPIDO', 'INGRESO', 'TRANSFERENCIA'].forEach((modeKey) => {
       const onFileMode = async (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (!file) return;
-        modeReceipts[modeKey] = await readFileAsReceipt(file);
+        const files = e.target.files;
+        if (!files || !files.length) return;
+        const added = await readFilesAsList(files);
+        modeReceipts[modeKey] = (modeReceipts[modeKey] || []).concat(added);
+        e.target.value = '';
         renderModeReceiptPreview(modeKey);
-        showNotice('Boleta adjuntada.');
+        showNotice(`${added.length} foto(s)/archivo(s) agregado(s).`);
       };
       on(`receipt-cam-${modeKey}`, 'change', onFileMode);
       on(`receipt-file-${modeKey}`, 'change', onFileMode);
       on(`receipt-preview-${modeKey}`, 'click', (e) => {
-        const rmBtn = e.target.closest('[data-remove-mode-receipt]');
+        const rmBtn = e.target.closest('[data-rm-mode]');
         if (!rmBtn) return;
-        modeReceipts[modeKey] = null;
-        if ($(`receipt-cam-${modeKey}`)) $(`receipt-cam-${modeKey}`).value = '';
-        if ($(`receipt-file-${modeKey}`)) $(`receipt-file-${modeKey}`).value = '';
-        renderModeReceiptPreview(modeKey);
-        showNotice('Boleta quitada.');
+        const idx = Number(rmBtn.getAttribute('data-rm-idx'));
+        if (!Number.isNaN(idx)) {
+          modeReceipts[modeKey].splice(idx, 1);
+          renderModeReceiptPreview(modeKey);
+          showNotice('Foto quitada.');
+        }
       });
     });
 
@@ -2007,7 +2114,8 @@
         amount: finalAmount,
         note: summaryNote,
         date: txDate,
-        receipt: currentReceipt || null,
+        receipt: currentReceipts[0] || null,
+        receipts: currentReceipts.slice(),
         geo: currentGeo || null
       });
       st.transactions.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
@@ -2035,8 +2143,10 @@
       if (!res.ok) return showNotice(res.message, true);
 
       const st = store.getState();
-      if (modeReceipts.GASTO_RAPIDO && st.transactions && st.transactions[0]) {
-        st.transactions[0].receipt = modeReceipts.GASTO_RAPIDO;
+      const attached = modeReceipts.GASTO_RAPIDO || [];
+      if (attached.length && st.transactions && st.transactions[0]) {
+        st.transactions[0].receipt = attached[0];
+        st.transactions[0].receipts = attached.slice();
       }
 
       if (cat === 'Alimentación' || /almuerzo|comida|colaci[oó]n/i.test(note)) {
@@ -2056,9 +2166,7 @@
       }
       store.commit();
 
-      modeReceipts.GASTO_RAPIDO = null;
-      if ($(`receipt-cam-GASTO_RAPIDO`)) $(`receipt-cam-GASTO_RAPIDO`).value = '';
-      if ($(`receipt-file-GASTO_RAPIDO`)) $(`receipt-file-GASTO_RAPIDO`).value = '';
+      modeReceipts.GASTO_RAPIDO = [];
       renderModeReceiptPreview('GASTO_RAPIDO');
 
       if ($('quick-exp-amount')) $('quick-exp-amount').value = '';
@@ -2080,13 +2188,13 @@
       if (!res.ok) return showNotice(res.message, true);
 
       const st = store.getState();
-      if (modeReceipts.INGRESO && st.transactions && st.transactions[0]) {
-        st.transactions[0].receipt = modeReceipts.INGRESO;
+      const attached = modeReceipts.INGRESO || [];
+      if (attached.length && st.transactions && st.transactions[0]) {
+        st.transactions[0].receipt = attached[0];
+        st.transactions[0].receipts = attached.slice();
         store.commit();
       }
-      modeReceipts.INGRESO = null;
-      if ($(`receipt-cam-INGRESO`)) $(`receipt-cam-INGRESO`).value = '';
-      if ($(`receipt-file-INGRESO`)) $(`receipt-file-INGRESO`).value = '';
+      modeReceipts.INGRESO = [];
       renderModeReceiptPreview('INGRESO');
 
       if ($('inc-amount')) $('inc-amount').value = '';
@@ -2107,19 +2215,29 @@
       if (!res.ok) return showNotice(res.message, true);
 
       const st = store.getState();
-      if (modeReceipts.TRANSFERENCIA && st.transactions && st.transactions[0]) {
-        st.transactions[0].receipt = modeReceipts.TRANSFERENCIA;
+      const attached = modeReceipts.TRANSFERENCIA || [];
+      if (attached.length && st.transactions && st.transactions[0]) {
+        st.transactions[0].receipt = attached[0];
+        st.transactions[0].receipts = attached.slice();
         store.commit();
       }
-      modeReceipts.TRANSFERENCIA = null;
-      if ($(`receipt-cam-TRANSFERENCIA`)) $(`receipt-cam-TRANSFERENCIA`).value = '';
-      if ($(`receipt-file-TRANSFERENCIA`)) $(`receipt-file-TRANSFERENCIA`).value = '';
+      modeReceipts.TRANSFERENCIA = [];
       renderModeReceiptPreview('TRANSFERENCIA');
 
       if ($('trf-amount')) $('trf-amount').value = '';
       if ($('trf-note')) $('trf-note').value = '';
       renderAll();
       showNotice('Transferencia ejecutada.');
+    });
+
+    on('btn-add-existing-pantry', 'click', () => {
+      const name = $('existing-pantry-name')?.value || '';
+      const stock = $('existing-pantry-stock')?.value || '1';
+      const unit = $('existing-pantry-unit')?.value || 'un';
+      const step = $('existing-pantry-step')?.value || (unit === 'un' ? '1' : '40');
+
+      addExistingPantryItem(name, stock, unit, step);
+      if ($('existing-pantry-name')) $('existing-pantry-name').value = '';
     });
 
     on('quick-pantry-select', 'change', () => {
@@ -2129,7 +2247,7 @@
       if (!prod) return;
       if ($('quick-pantry-unit-label')) $('quick-pantry-unit-label').textContent = prod.unit || 'un';
       if ($('quick-pantry-avail-hint')) {
-        $('quick-pantry-avail-hint').textContent = `Disponible: ${prod.stockCurrent} ${prod.unit}`;
+        $('quick-pantry-avail-hint').textContent = `Stock actual: ${prod.stockCurrent} ${prod.unit}`;
       }
       const amtInput = $('quick-pantry-amount');
       if (amtInput) {
@@ -2153,14 +2271,6 @@
     });
 
     on('pantry-stock-list', 'click', (e) => {
-      const quickBtn = e.target.closest('[data-quick-consume]');
-      if (quickBtn) {
-        const pid = quickBtn.getAttribute('data-quick-consume');
-        const amount = Number(quickBtn.getAttribute('data-amount') || 0);
-        applyProductConsumption(pid, amount, selectedDate);
-        return;
-      }
-
       const editBtn = e.target.closest('[data-edit-prod]');
       if (editBtn) return openEditProductModal(editBtn.getAttribute('data-edit-prod'));
 
