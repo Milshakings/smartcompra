@@ -9,6 +9,7 @@
   const THEME_STORAGE_KEY = 'smartfinanzas_theme_v1';
   const ICON_STORAGE_KEY = 'smartfinanzas_icon_v1';
   const PURCHASE_DRAFT_KEY = 'smartfinanzas_purchase_draft_v1';
+  const CAMERA_SESSION_KEY = 'smartfinanzas_camera_session_v1';
   const now = new Date();
 
   const THEMES = {
@@ -76,6 +77,15 @@
     if (el) el.addEventListener(evt, fn);
   }
 
+  function safeStorageSet(storage, key, value) {
+    try {
+      storage.setItem(key, value);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function showNotice(msg, isError) {
     let banner = $('app-notice-banner');
     if (!banner) {
@@ -91,7 +101,7 @@
     clearTimeout(window.__noticeTimer);
     window.__noticeTimer = setTimeout(() => {
       if (banner) banner.innerHTML = '';
-    }, 2600);
+    }, 2800);
   }
 
   function applyTheme(themeName) {
@@ -112,9 +122,7 @@
       el.style.color = '#ffffff';
     });
 
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, themeName);
-    } catch (_) {}
+    safeStorageSet(localStorage, THEME_STORAGE_KEY, themeName);
   }
 
   function getBrandIconTarget() {
@@ -143,9 +151,7 @@
     } else {
       box.textContent = iconData;
     }
-    try {
-      localStorage.setItem(ICON_STORAGE_KEY, iconData);
-    } catch (_) {}
+    safeStorageSet(localStorage, ICON_STORAGE_KEY, iconData);
   }
 
   function restoreAppearance() {
@@ -163,87 +169,77 @@
     return [val];
   }
 
-  function renderReceiptGallery(list, statusId, previewId, scopeType, modeKey) {
-    const statusEl = $(statusId);
-    const previewWrap = $(previewId);
-    if (!statusEl || !previewWrap) return;
-
-    const items = normalizeReceiptList(list);
-    if (!items.length) {
-      statusEl.textContent = '';
-      previewWrap.innerHTML = '';
-      previewWrap.classList.add('hidden');
-      return;
-    }
-
-    statusEl.textContent = `📎 ${items.length} foto(s)/archivo(s) adjunto(s)`;
-    previewWrap.classList.remove('hidden');
-
-    previewWrap.innerHTML = `
-      <div class="grid grid-cols-2 gap-2">
-        ${items
-          .map((item, idx) => {
-            const rmAttrs =
-              scopeType === 'draft'
-                ? `data-rm-draft-idx="${idx}"`
-                : `data-rm-mode="${modeKey}" data-rm-idx="${idx}"`;
-            if (item.dataUrl) {
-              return `
-              <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-white p-1.5">
-                <img src="${item.dataUrl}" alt="${item.name || 'Boleta'}" class="w-full h-24 object-cover rounded-lg bg-slate-100" />
-                <div class="flex items-center justify-between gap-1 pt-1 text-[10px]">
-                  <span class="text-slate-600 font-semibold truncate">${item.name || 'Foto'}</span>
-                  <button type="button" ${rmAttrs} class="text-rose-600 font-bold px-1.5 py-0.5 rounded bg-rose-50 shrink-0">✕</button>
-                </div>
-              </div>
-            `;
+  function compressImageToDataUrl(file, maxDim = 1280, quality = 0.78) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const rawUrl = ev.target?.result;
+        if (!rawUrl || typeof Image === 'undefined') {
+          return resolve(rawUrl || null);
+        }
+        const img = new Image();
+        img.onload = () => {
+          try {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              if (width >= height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
             }
-            return `
-            <div class="rounded-xl border border-slate-200 bg-white p-2 flex items-center justify-between gap-1 text-[10px]">
-              <span class="font-semibold text-slate-700 truncate">📄 ${item.name || 'Archivo'}</span>
-              <button type="button" ${rmAttrs} class="text-rose-600 font-bold px-1.5 py-0.5 rounded bg-rose-50 shrink-0">✕</button>
-            </div>
-          `;
-          })
-          .join('')}
-      </div>
-    `;
-  }
-
-  function renderReceiptDraftPreview() {
-    renderReceiptGallery(
-      currentReceipts,
-      'receipt-file-status',
-      'receipt-draft-preview',
-      'draft',
-      null
-    );
-  }
-
-  function renderModeReceiptPreview(modeKey) {
-    renderReceiptGallery(
-      modeReceipts[modeKey],
-      `receipt-status-${modeKey}`,
-      `receipt-preview-${modeKey}`,
-      'mode',
-      modeKey
-    );
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, width);
+            canvas.height = Math.max(1, height);
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return resolve(rawUrl);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          } catch (_) {
+            resolve(rawUrl);
+          }
+        };
+        img.onerror = () => resolve(rawUrl);
+        img.src = rawUrl;
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
   }
 
   function readSingleFile(file) {
-    return new Promise((resolve) => {
+    return new Promise(async (resolve) => {
       if (!file) return resolve(null);
-      if (geoReceipt && typeof geoReceipt.readReceiptFile === 'function') {
-        geoReceipt.readReceiptFile(file).then(resolve).catch(() => resolve(null));
-        return;
+      const isImage =
+        (file.type && file.type.startsWith('image/')) ||
+        /\.(jpg|jpeg|png|webp|heic|heif)$/i.test(file.name || '');
+
+      if (isImage) {
+        const dataUrl = await compressImageToDataUrl(file);
+        return resolve({
+          name: file.name || `foto_${Date.now()}.jpg`,
+          mimeType: 'image/jpeg',
+          size: file.size || 0,
+          dataUrl
+        });
       }
+
+      if (geoReceipt && typeof geoReceipt.readReceiptFile === 'function') {
+        try {
+          const parsed = await geoReceipt.readReceiptFile(file);
+          if (parsed) return resolve(parsed);
+        } catch (_) {}
+      }
+
       const reader = new FileReader();
       reader.onload = (ev) => {
         resolve({
-          name: file.name,
-          mimeType: file.type,
-          size: file.size,
-          dataUrl: file.type && file.type.startsWith('image/') ? ev.target?.result : null
+          name: file.name || `archivo_${Date.now()}`,
+          mimeType: file.type || 'application/octet-stream',
+          size: file.size || 0,
+          dataUrl: null
         });
       };
       reader.onerror = () => resolve(null);
@@ -261,29 +257,145 @@
     return results;
   }
 
-  function savePurchaseDraft() {
+  function persistCameraSessionSnapshot() {
+    const payload = {
+      activeTab,
+      activeTxMode,
+      quickAccount: $('quick-exp-account')?.value || '',
+      quickCategory: $('quick-exp-category')?.value || '',
+      quickAmount: $('quick-exp-amount')?.value || '',
+      quickNote: $('quick-exp-note')?.value || '',
+      quickDate: $('quick-exp-date')?.value || selectedDate,
+      incAccount: $('inc-account')?.value || '',
+      incCategory: $('inc-category')?.value || '',
+      incAmount: $('inc-amount')?.value || '',
+      incNote: $('inc-note')?.value || '',
+      incDate: $('inc-date')?.value || selectedDate,
+      trfFrom: $('trf-from')?.value || '',
+      trfTo: $('trf-to')?.value || '',
+      trfAmount: $('trf-amount')?.value || '',
+      trfNote: $('trf-note')?.value || '',
+      trfDate: $('trf-date')?.value || selectedDate,
+      currentReceipts,
+      modeReceipts
+    };
+    safeStorageSet(sessionStorage, CAMERA_SESSION_KEY, JSON.stringify(payload));
+  }
+
+  function restoreCameraSessionSnapshot() {
     try {
-      const draft = {
-        activeTab,
-        activeTxMode,
-        accountId: $('shop-account')?.value || '',
-        storeName: $('shop-store')?.value || '',
-        date: $('shop-date')?.value || selectedDate,
-        season: $('shop-season')?.value || 'COMUN',
-        subtotal: $('shop-subtotal')?.value || '',
-        discount: $('shop-discount')?.value || '0',
-        itemKind: $('item-kind-simple')?.value || 'UNIT_ITEM',
-        itemName: $('item-name')?.value || '',
-        itemQty: $('item-qty')?.value || '1',
-        itemPrice: $('item-price')?.value || '',
-        itemContent: $('item-content')?.value || '1',
-        itemUnit: $('item-unit')?.value || 'un',
-        cart: currentCart,
-        geo: currentGeo,
-        receipts: currentReceipts
-      };
-      localStorage.setItem(PURCHASE_DRAFT_KEY, JSON.stringify(draft));
+      const raw = sessionStorage.getItem(CAMERA_SESSION_KEY);
+      if (!raw) return;
+      const snap = JSON.parse(raw);
+      if (!snap) return;
+
+      if (snap.activeTab) activeTab = snap.activeTab;
+      if (snap.activeTxMode) activeTxMode = snap.activeTxMode;
+      if (Array.isArray(snap.currentReceipts)) currentReceipts = snap.currentReceipts;
+      if (snap.modeReceipts) {
+        modeReceipts.GASTO_RAPIDO = normalizeReceiptList(snap.modeReceipts.GASTO_RAPIDO);
+        modeReceipts.INGRESO = normalizeReceiptList(snap.modeReceipts.INGRESO);
+        modeReceipts.TRANSFERENCIA = normalizeReceiptList(snap.modeReceipts.TRANSFERENCIA);
+      }
+
+      if (snap.quickAccount && $('quick-exp-account')) $('quick-exp-account').value = snap.quickAccount;
+      if (snap.quickCategory && $('quick-exp-category')) $('quick-exp-category').value = snap.quickCategory;
+      if (snap.quickAmount && $('quick-exp-amount')) $('quick-exp-amount').value = snap.quickAmount;
+      if (snap.quickNote && $('quick-exp-note')) $('quick-exp-note').value = snap.quickNote;
+      if (snap.quickDate && $('quick-exp-date')) $('quick-exp-date').value = snap.quickDate;
+
+      if (snap.incAccount && $('inc-account')) $('inc-account').value = snap.incAccount;
+      if (snap.incCategory && $('inc-category')) $('inc-category').value = snap.incCategory;
+      if (snap.incAmount && $('inc-amount')) $('inc-amount').value = snap.incAmount;
+      if (snap.incNote && $('inc-note')) $('inc-note').value = snap.incNote;
+      if (snap.incDate && $('inc-date')) $('inc-date').value = snap.incDate;
+
+      if (snap.trfFrom && $('trf-from')) $('trf-from').value = snap.trfFrom;
+      if (snap.trfTo && $('trf-to')) $('trf-to').value = snap.trfTo;
+      if (snap.trfAmount && $('trf-amount')) $('trf-amount').value = snap.trfAmount;
+      if (snap.trfNote && $('trf-note')) $('trf-note').value = snap.trfNote;
+      if (snap.trfDate && $('trf-date')) $('trf-date').value = snap.trfDate;
     } catch (_) {}
+  }
+
+  function renderReceiptGallery(list, statusId, previewId, scopeType, modeKey) {
+    const statusEl = $(statusId);
+    const previewWrap = $(previewId);
+    if (!statusEl || !previewWrap) return;
+
+    const items = normalizeReceiptList(list);
+    if (!items.length) {
+      statusEl.textContent = 'Aún no hay fotos adjuntas.';
+      previewWrap.innerHTML = '';
+      previewWrap.classList.add('hidden');
+      return;
+    }
+
+    statusEl.textContent = `✅ ${items.length} foto(s)/archivo(s) lista(s) para guardar`;
+    previewWrap.classList.remove('hidden');
+
+    previewWrap.innerHTML = `
+      <div class="grid grid-cols-2 gap-2">
+        ${items
+          .map((item, idx) => {
+            const rmAttrs =
+              scopeType === 'draft'
+                ? `data-rm-draft-idx="${idx}"`
+                : `data-rm-mode="${modeKey}" data-rm-idx="${idx}"`;
+            if (item.dataUrl) {
+              return `
+              <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-white p-1.5 shadow-sm">
+                <img src="${item.dataUrl}" alt="${item.name || 'Boleta'}" class="w-full h-28 object-cover rounded-lg bg-slate-100" />
+                <div class="flex items-center justify-between gap-1 pt-1.5 text-[10px]">
+                  <span class="text-slate-700 font-semibold truncate">${item.name || `Foto ${idx + 1}`}</span>
+                  <button type="button" ${rmAttrs} class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">✕</button>
+                </div>
+              </div>
+            `;
+            }
+            return `
+            <div class="rounded-xl border border-slate-200 bg-white p-2 flex items-center justify-between gap-1 text-[10px]">
+              <span class="font-semibold text-slate-700 truncate">📄 ${item.name || 'Archivo'}</span>
+              <button type="button" ${rmAttrs} class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">✕</button>
+            </div>
+          `;
+          })
+          .join('')}
+      </div>
+    `;
+  }
+
+  function renderAllReceiptGalleries() {
+    renderReceiptGallery(currentReceipts, 'receipt-file-status', 'receipt-draft-preview', 'draft', null);
+    ['GASTO_RAPIDO', 'INGRESO', 'TRANSFERENCIA'].forEach((m) => {
+      renderReceiptGallery(modeReceipts[m], `receipt-status-${m}`, `receipt-preview-${m}`, 'mode', m);
+    });
+  }
+
+  function savePurchaseDraft() {
+    const baseDraft = {
+      activeTab,
+      activeTxMode,
+      accountId: $('shop-account')?.value || '',
+      storeName: $('shop-store')?.value || '',
+      date: $('shop-date')?.value || selectedDate,
+      season: $('shop-season')?.value || 'COMUN',
+      subtotal: $('shop-subtotal')?.value || '',
+      discount: $('shop-discount')?.value || '0',
+      itemKind: $('item-kind-simple')?.value || 'UNIT_ITEM',
+      itemName: $('item-name')?.value || '',
+      itemQty: $('item-qty')?.value || '1',
+      itemPrice: $('item-price')?.value || '',
+      itemContent: $('item-content')?.value || '1',
+      itemUnit: $('item-unit')?.value || 'un',
+      cart: currentCart,
+      geo: currentGeo
+    };
+
+    if (!safeStorageSet(localStorage, PURCHASE_DRAFT_KEY, JSON.stringify({ ...baseDraft, receipts: currentReceipts }))) {
+      safeStorageSet(localStorage, PURCHASE_DRAFT_KEY, JSON.stringify({ ...baseDraft, receipts: [] }));
+    }
+    persistCameraSessionSnapshot();
   }
 
   function clearPurchaseDraft() {
@@ -303,10 +415,11 @@
       $('shop-geo-label').classList.add('hidden');
     }
     if ($('live-price-advisor')) $('live-price-advisor').classList.add('hidden');
-    renderReceiptDraftPreview();
+    renderReceiptGallery(currentReceipts, 'receipt-file-status', 'receipt-draft-preview', 'draft', null);
     try {
       localStorage.removeItem(PURCHASE_DRAFT_KEY);
     } catch (_) {}
+    persistCameraSessionSnapshot();
     renderCart();
   }
 
@@ -319,10 +432,9 @@
 
       if (Array.isArray(d.cart)) currentCart = d.cart;
       if (d.geo) currentGeo = d.geo;
-      if (Array.isArray(d.receipts)) {
-        currentReceipts = d.receipts;
-      } else if (d.receipt) {
-        currentReceipts = [d.receipt];
+      if (!currentReceipts.length) {
+        if (Array.isArray(d.receipts)) currentReceipts = d.receipts;
+        else if (d.receipt) currentReceipts = [d.receipt];
       }
 
       if (d.accountId && $('shop-account')) {
@@ -347,7 +459,6 @@
         geoEl.textContent = `📍 ${currentGeo.address}`;
         geoEl.classList.remove('hidden');
       }
-      renderReceiptDraftPreview();
 
       if (d.activeTab) activeTab = d.activeTab;
       if (d.activeTxMode) activeTxMode = d.activeTxMode;
@@ -701,20 +812,23 @@
       if (!$(`receipt-box-${modeKey}`)) {
         const recBox = document.createElement('div');
         recBox.id = `receipt-box-${modeKey}`;
-        recBox.className = 'bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5';
+        recBox.className = 'bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2';
         recBox.innerHTML = `
-          <label class="block text-[11px] font-semibold text-slate-600">Fotos o Archivos de Boleta (puedes subir varias)</label>
-          <div class="flex gap-2">
-            <label class="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 text-center cursor-pointer">
-              📷 Sacar / Elegir Fotos
-              <input type="file" id="receipt-cam-${modeKey}" accept="image/*" capture="environment" multiple class="hidden" />
+          <div class="flex items-center justify-between">
+            <label class="block text-[11px] font-bold text-slate-700">Boletas / Fotos del comprobante</label>
+            <span class="text-[10px] text-slate-400">Puedes sumar varias</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="py-2 px-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 text-center cursor-pointer shadow-2xs active:scale-[0.99] transition">
+              📷 Tomar Foto
+              <input type="file" id="receipt-cam-${modeKey}" accept="image/*" capture="environment" class="hidden" />
             </label>
-            <label class="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 text-center cursor-pointer">
-              📎 Archivos
+            <label class="py-2 px-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 text-center cursor-pointer shadow-2xs active:scale-[0.99] transition">
+              🖼️ Galería / PDF
               <input type="file" id="receipt-file-${modeKey}" accept="image/*,.pdf" multiple class="hidden" />
             </label>
           </div>
-          <div id="receipt-status-${modeKey}" class="text-[11px] text-slate-500"></div>
+          <div id="receipt-status-${modeKey}" class="text-[11px] font-medium text-slate-500"></div>
           <div id="receipt-preview-${modeKey}" class="hidden pt-1"></div>
         `;
         const saveBtn = $(btnId);
@@ -832,19 +946,23 @@
     savePurchaseDraft();
   }
 
-  function ensureCalendarTabAndSection() {
+  function enhanceNavigationUX() {
+    const nav = document.querySelector('nav');
+    if (nav) {
+      nav.className = 'fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]';
+    }
     const navGrid = document.querySelector('nav .grid');
     if (navGrid && !$('nav-calendario')) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute('data-tab', 'calendario');
       btn.id = 'nav-calendario';
-      btn.className = 'tab-inactive flex flex-col items-center justify-center gap-0.5 py-1.5';
-      btn.innerHTML = `<span class="text-base leading-none">📅</span><span>Calendario</span>`;
+      btn.className = 'tab-inactive flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-xl transition';
+      btn.innerHTML = `<span class="text-base leading-none">📅</span><span class="truncate max-w-full">Calendario</span>`;
       const cloudNav = $('nav-cloud');
       navGrid.insertBefore(btn, cloudNav || null);
       const count = navGrid.children.length;
-      navGrid.className = `grid grid-cols-${Math.min(Math.max(count, 1), 6)} text-center text-[10px] py-1`;
+      navGrid.className = `grid grid-cols-${Math.min(Math.max(count, 1), 6)} gap-1 text-center text-[10px] py-1.5 px-2 max-w-md mx-auto`;
     }
 
     const main = document.querySelector('main');
@@ -855,9 +973,9 @@
       sec.innerHTML = `
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3">
           <div class="flex items-center justify-between">
-            <button type="button" id="btn-cal-prev" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 text-xs font-bold">◀</button>
+            <button type="button" id="btn-cal-prev" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold active:scale-95">◀</button>
             <h3 id="cal-month-title" class="text-xs font-extrabold uppercase tracking-wider text-slate-800"></h3>
-            <button type="button" id="btn-cal-next" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 text-xs font-bold">▶</button>
+            <button type="button" id="btn-cal-next" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold active:scale-95">▶</button>
           </div>
           <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400">
             <div>L</div><div>M</div><div>X</div><div>J</div><div>V</div><div>S</div><div>D</div>
@@ -873,8 +991,8 @@
             </div>
             <div class="flex items-center gap-2">
               <span id="cal-day-expense-badge" class="text-xs font-extrabold text-rose-600">-$0</span>
-              <button type="button" id="btn-cal-go-register" class="px-2.5 py-1 rounded-lg btn-accent text-[11px] font-bold">
-                + Registrar
+              <button type="button" id="btn-cal-go-register" class="px-3 py-1.5 rounded-xl btn-accent text-[11px] font-bold">
+                + Registrar aquí
               </button>
             </div>
           </div>
@@ -1015,7 +1133,7 @@
             <h3 class="font-bold text-slate-800 text-sm">Boletas Adjuntas</h3>
             <button type="button" id="btn-close-receipt-preview" class="text-slate-400 hover:text-slate-700 font-bold px-2">✕</button>
           </div>
-          <div id="receipt-modal-body" class="text-xs text-slate-700 max-h-96 overflow-auto space-y-2"></div>
+          <div id="receipt-modal-body" class="text-xs text-slate-700 max-h-96 overflow-auto space-y-3"></div>
         </div>
       </div>
     `;
@@ -1060,18 +1178,21 @@
       </div>
 
       <div class="space-y-1.5">
-        <label class="block text-[11px] font-semibold text-slate-600">Fotos o Archivos de Boleta (puedes subir varias)</label>
-        <div class="flex gap-2">
-          <label class="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 text-center cursor-pointer">
-            📷 Sacar / Elegir Fotos
-            <input type="file" id="receipt-camera-input" accept="image/*" capture="environment" multiple class="hidden" />
+        <div class="flex items-center justify-between">
+          <label class="block text-[11px] font-bold text-slate-700">Boletas / Fotos de compra</label>
+          <span class="text-[10px] text-slate-400">Puedes sumar varias</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="py-2 px-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 text-center cursor-pointer">
+            📷 Tomar Foto
+            <input type="file" id="receipt-camera-input" accept="image/*" capture="environment" class="hidden" />
           </label>
-          <label class="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 text-center cursor-pointer">
-            📎 Archivos
+          <label class="py-2 px-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 text-center cursor-pointer">
+            🖼️ Galería / PDF
             <input type="file" id="receipt-file-input" accept="image/*,.pdf" multiple class="hidden" />
           </label>
         </div>
-        <div id="receipt-file-status" class="text-[11px] text-slate-500"></div>
+        <div id="receipt-file-status" class="text-[11px] font-medium text-slate-500"></div>
         <div id="receipt-draft-preview" class="hidden pt-1"></div>
       </div>
     `;
@@ -1180,13 +1301,23 @@
 
   function switchTab(tab) {
     activeTab = tab || 'cuentas';
+    const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+    const vars = THEMES[savedTheme] || THEMES.emerald;
+
     ['cuentas', 'registrar', 'despensa', 'ropa', 'calendario', 'cloud'].forEach((t) => {
       const view = $('view-' + t);
       const nav = $('nav-' + t);
       if (view) view.classList.toggle('hidden', t !== activeTab);
       if (nav) {
-        nav.classList.toggle('tab-active', t === activeTab);
-        nav.classList.toggle('tab-inactive', t !== activeTab);
+        if (t === activeTab) {
+          nav.className = 'tab-active flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-xl font-extrabold transition';
+          nav.style.backgroundColor = vars['--accent-soft'];
+          nav.style.color = vars['--accent-text'];
+        } else {
+          nav.className = 'tab-inactive flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-xl text-slate-500 font-semibold transition';
+          nav.style.backgroundColor = '';
+          nav.style.color = '';
+        }
       }
     });
     savePurchaseDraft();
@@ -1203,12 +1334,12 @@
       if (form) form.classList.toggle('hidden', m !== activeTxMode);
       if (btn) {
         if (m === activeTxMode) {
-          btn.className = 'py-2 px-2 rounded-xl btn-accent text-center font-bold';
+          btn.className = 'py-2.5 px-2 rounded-xl btn-accent text-center font-extrabold shadow-xs transition';
           btn.style.backgroundColor = vars['--accent'];
           btn.style.borderColor = vars['--accent-hover'];
           btn.style.color = '#ffffff';
         } else {
-          btn.className = 'py-2 px-2 rounded-xl bg-slate-100 text-slate-600 text-center font-semibold';
+          btn.className = 'py-2.5 px-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200/70 text-center font-semibold transition';
           btn.style.backgroundColor = '';
           btn.style.borderColor = '';
           btn.style.color = '';
@@ -1718,16 +1849,29 @@
 
     renderCart();
     renderCalendarSection(state);
+    renderAllReceiptGalleries();
   }
 
   function bindEvents() {
-    try { ensureCalendarTabAndSection(); } catch (_) {}
+    try { enhanceNavigationUX(); } catch (_) {}
     try { simplifyProductRegistrationUI(); } catch (_) {}
     try { ensureQuickPantryBar(); } catch (_) {}
     try { ensureEditModals(); } catch (_) {}
     try { ensurePurchaseExtras(); } catch (_) {}
     try { ensureGoogleMapsSettingsCard(); } catch (_) {}
     try { ensureInvestCategoryOption(); } catch (_) {}
+
+    window.addEventListener('pagehide', persistCameraSessionSnapshot);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        persistCameraSessionSnapshot();
+      } else if (document.visibilityState === 'visible') {
+        restoreCameraSessionSnapshot();
+        switchTab(activeTab);
+        setTxMode(activeTxMode);
+        renderAllReceiptGalleries();
+      }
+    });
 
     document.querySelectorAll('[data-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1931,17 +2075,27 @@
       });
     });
 
+    ['quick-exp-account', 'quick-exp-category', 'quick-exp-amount', 'quick-exp-note', 'quick-exp-date',
+     'inc-account', 'inc-category', 'inc-amount', 'inc-note', 'inc-date',
+     'trf-from', 'trf-to', 'trf-amount', 'trf-note', 'trf-date'].forEach((id) => {
+      on(id, 'input', persistCameraSessionSnapshot);
+      on(id, 'change', persistCameraSessionSnapshot);
+    });
+
     const handleDraftFiles = async (e) => {
       const files = e.target.files;
       if (!files || !files.length) return;
+      showNotice('Procesando foto...');
       const added = await readFilesAsList(files);
       currentReceipts = currentReceipts.concat(added);
       e.target.value = '';
-      renderReceiptDraftPreview();
+      renderReceiptGallery(currentReceipts, 'receipt-file-status', 'receipt-draft-preview', 'draft', null);
       savePurchaseDraft();
-      showNotice(`${added.length} foto(s)/archivo(s) agregado(s).`);
+      showNotice(`${added.length} foto(s) agregada(s).`);
     };
 
+    on('receipt-camera-input', 'click', persistCameraSessionSnapshot);
+    on('receipt-file-input', 'click', persistCameraSessionSnapshot);
     on('receipt-camera-input', 'change', handleDraftFiles);
     on('receipt-file-input', 'change', handleDraftFiles);
 
@@ -1951,7 +2105,7 @@
       const idx = Number(rmBtn.getAttribute('data-rm-draft-idx'));
       if (!Number.isNaN(idx)) {
         currentReceipts.splice(idx, 1);
-        renderReceiptDraftPreview();
+        renderReceiptGallery(currentReceipts, 'receipt-file-status', 'receipt-draft-preview', 'draft', null);
         savePurchaseDraft();
         showNotice('Foto quitada.');
       }
@@ -1961,12 +2115,16 @@
       const onFileMode = async (e) => {
         const files = e.target.files;
         if (!files || !files.length) return;
+        showNotice('Procesando foto...');
         const added = await readFilesAsList(files);
         modeReceipts[modeKey] = (modeReceipts[modeKey] || []).concat(added);
         e.target.value = '';
-        renderModeReceiptPreview(modeKey);
-        showNotice(`${added.length} foto(s)/archivo(s) agregado(s).`);
+        renderReceiptGallery(modeReceipts[modeKey], `receipt-status-${modeKey}`, `receipt-preview-${modeKey}`, 'mode', modeKey);
+        persistCameraSessionSnapshot();
+        showNotice(`${added.length} foto(s) agregada(s).`);
       };
+      on(`receipt-cam-${modeKey}`, 'click', persistCameraSessionSnapshot);
+      on(`receipt-file-${modeKey}`, 'click', persistCameraSessionSnapshot);
       on(`receipt-cam-${modeKey}`, 'change', onFileMode);
       on(`receipt-file-${modeKey}`, 'change', onFileMode);
       on(`receipt-preview-${modeKey}`, 'click', (e) => {
@@ -1975,7 +2133,8 @@
         const idx = Number(rmBtn.getAttribute('data-rm-idx'));
         if (!Number.isNaN(idx)) {
           modeReceipts[modeKey].splice(idx, 1);
-          renderModeReceiptPreview(modeKey);
+          renderReceiptGallery(modeReceipts[modeKey], `receipt-status-${modeKey}`, `receipt-preview-${modeKey}`, 'mode', modeKey);
+          persistCameraSessionSnapshot();
           showNotice('Foto quitada.');
         }
       });
@@ -2167,7 +2326,8 @@
       store.commit();
 
       modeReceipts.GASTO_RAPIDO = [];
-      renderModeReceiptPreview('GASTO_RAPIDO');
+      persistCameraSessionSnapshot();
+      renderReceiptGallery(modeReceipts.GASTO_RAPIDO, 'receipt-status-GASTO_RAPIDO', 'receipt-preview-GASTO_RAPIDO', 'mode', 'GASTO_RAPIDO');
 
       if ($('quick-exp-amount')) $('quick-exp-amount').value = '';
       if ($('quick-exp-note')) $('quick-exp-note').value = '';
@@ -2195,7 +2355,8 @@
         store.commit();
       }
       modeReceipts.INGRESO = [];
-      renderModeReceiptPreview('INGRESO');
+      persistCameraSessionSnapshot();
+      renderReceiptGallery(modeReceipts.INGRESO, 'receipt-status-INGRESO', 'receipt-preview-INGRESO', 'mode', 'INGRESO');
 
       if ($('inc-amount')) $('inc-amount').value = '';
       if ($('inc-note')) $('inc-note').value = '';
@@ -2222,7 +2383,8 @@
         store.commit();
       }
       modeReceipts.TRANSFERENCIA = [];
-      renderModeReceiptPreview('TRANSFERENCIA');
+      persistCameraSessionSnapshot();
+      renderReceiptGallery(modeReceipts.TRANSFERENCIA, 'receipt-status-TRANSFERENCIA', 'receipt-preview-TRANSFERENCIA', 'mode', 'TRANSFERENCIA');
 
       if ($('trf-amount')) $('trf-amount').value = '';
       if ($('trf-note')) $('trf-note').value = '';
@@ -2316,6 +2478,7 @@
         const t = btn.getAttribute('data-theme');
         applyTheme(t);
         setTxMode(activeTxMode);
+        switchTab(activeTab);
         showNotice(`Tema ${t} aplicado.`);
       });
     });
@@ -2357,7 +2520,7 @@
     on('btn-save-gmaps-key', 'click', () => {
       const val = ($('gmaps-key-input')?.value || '').trim();
       if (!val) return showNotice('Ingresa una API Key válida.', true);
-      localStorage.setItem(GMAPS_KEY_STORAGE, val);
+      safeStorageSet(localStorage, GMAPS_KEY_STORAGE, val);
       if ($('gmaps-key-status')) $('gmaps-key-status').textContent = '✅ Clave de Google Maps configurada.';
       showNotice('Clave de Google Maps guardada.');
     });
@@ -2367,7 +2530,7 @@
       if (!raw) return showNotice('Pega tu configuración JSON de Firebase.', true);
       try {
         const parsed = JSON.parse(raw);
-        localStorage.setItem('smartfinanzas_fb_cfg', JSON.stringify(parsed));
+        safeStorageSet(localStorage, 'smartfinanzas_fb_cfg', JSON.stringify(parsed));
         if (typeof window.__initFirebase === 'function') window.__initFirebase(parsed);
         showNotice('Configuración de Firebase guardada.');
       } catch (_) {
@@ -2387,6 +2550,7 @@
   function init() {
     restoreAppearance();
     bindEvents();
+    restoreCameraSessionSnapshot();
     restorePurchaseDraft();
     toggleItemFields();
     switchTab(activeTab);
