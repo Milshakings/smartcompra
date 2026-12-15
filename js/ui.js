@@ -6,6 +6,7 @@
   const fmtCLP = (store && store.fmtCLP) || ((n) => '$' + Number(n || 0).toLocaleString('es-CL'));
 
   const GMAPS_KEY_STORAGE = 'smartfinanzas_gmaps_key';
+  const AI_KEY_STORAGE = 'smartfinanzas_ai_vision_key';
   const THEME_STORAGE_KEY = 'smartfinanzas_theme_v1';
   const ICON_STORAGE_KEY = 'smartfinanzas_icon_v1';
   const PURCHASE_DRAFT_KEY = 'smartfinanzas_purchase_draft_v1';
@@ -67,6 +68,16 @@
   let calYear = now.getFullYear();
   let calMonth = now.getMonth();
   let selectedDate = calendarMod ? calendarMod.getTodayISO() : now.toISOString().split('T')[0];
+
+  // Estado del Chatbot / MCP
+  let aiChatHistory = [
+    {
+      role: 'bot',
+      text: '¡Hola! Sube la foto de una boleta o escríbeme qué compraste o qué usaste de tu despensa (ej: "Boleta Lider: 6 aguas $4.500, 12 huevos $3.800" o "usé 2 huevos y 40g almendras").'
+    }
+  ];
+  let aiPendingReceipts = [];
+  let aiProposedAction = null; // { actionType: 'COMPRA' | 'CONSUMO', storeName, items: [...] }
 
   function $(id) {
     return document.getElementById(id);
@@ -234,7 +245,7 @@
       }
 
       const reader = new FileReader();
-      reader.onload = (ev) => {
+      reader.onload = () => {
         resolve({
           name: file.name || `archivo_${Date.now()}`,
           mimeType: file.type || 'application/octet-stream',
@@ -257,6 +268,490 @@
     return results;
   }
 
+  // =========================================================================
+  // MOTOR MCP / CHATBOT DE BOLETAS Y DESPENSA
+  // =========================================================================
+
+  function parseNaturalTextToItems(text) {
+    const clean = String(text || '').trim();
+    const isConsume = /\b(us[eé]|consum[ií]|gast[eé]\s+de\s+despensa|saqu[eé]|descuenta|descontar|com[ií])\b/i.test(clean) &&
+      !/\$|\b(boleta|compr[eé]|supermercado|lider|jumbo|unimarc|santa isabel|tottus)\b/i.test(clean);
+
+    // Detectar nombre de comercio si existe
+    let storeName = 'Compra';
+    const storeMatch = clean.match(/\b(?:en|boleta|supermercado|tienda)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9\s]{2,22}?)(?=[,.:;\n$]|$)/i);
+    if (storeMatch && storeMatch[1]) {
+      storeName = storeMatch[1].trim();
+    }
+
+    // Separar por comas, saltos de línea o " y "
+    const segments = clean
+      .replace(/^.*?(?:boleta|compr[eé]|us[eé]|consum[ií]|descuenta|descontar)\s*[:\-]?\s*/i, '')
+      .split(/[,;\n]+|\s+y\s+/i)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const items = [];
+    segments.forEach((seg) => {
+      // Extraer precio ($12.500 o 12500 al final)
+      let price = 0;
+      const priceMatch = seg.match(/\$\s*([\d.]+)|\b(\d{3,7})\s*$/);
+      if (priceMatch) {
+        const rawNum = (priceMatch[1] || priceMatch[2] || '0').replace(/\./g, '');
+        price = Number(rawNum) || 0;
+      }
+
+      const withoutPrice = seg.replace(/\$\s*[\d.]+|\b\d{3,7}\s*$/g, '').trim();
+
+      // Caso A: "500 g de almendras" o "40g almendras" o "1.5 L leche"
+      const weightMatch = withoutPrice.match(/^(\d+(?:[.,]\d+)?)\s*(g|gr|grs|gramos|kg|kilos|ml|cc|l|lt|lts|litros)\s*(?:de\s+)?(.+)$/i);
+      if (weightMatch) {
+        const val = Number(weightMatch[1].replace(',', '.')) || 1;
+        const rawU = weightMatch[2].toLowerCase();
+        const unit = rawU.startsWith('k')
+          ? 'kg'
+          : rawU.startsWith('g')
+          ? 'g'
+          : rawU.startsWith('m') || rawU === 'cc'
+          ? 'ml'
+          : 'L';
+        items.push({
+          name: capitalizeFirst(weightMatch[3].trim()),
+          quantity: 1,
+          netContent: val,
+          unit,
+          price
+        });
+        return;
+      }
+
+      // Caso B: "6 aguas" o "12 huevos" o "2x leche protein"
+      const qtyMatch = withoutPrice.match(/^(\d+)\s*(?:x|un|unidades|botellas|cajas|paquetes)?\s*(?:de\s+)?(.+)$/i);
+      if (qtyMatch && qtyMatch[2].trim().length >= 2) {
+        items.push({
+          name: capitalizeFirst(qtyMatch[2].trim()),
+          quantity: Math.max(1, Number(qtyMatch[1]) || 1),
+          netContent: 1,
+          unit: 'un',
+          price
+        });
+        return;
+      }
+
+      // Caso C: Solo nombre
+      if (withoutPrice.length >= 2) {
+        items.push({
+          name: capitalizeFirst(withoutPrice),
+          quantity: 1,
+          netContent: 1,
+          unit: 'un',
+          price
+        });
+      }
+    });
+
+    return {
+      actionType: isConsume ? 'CONSUMO' : 'COMPRA',
+      storeName,
+      items
+    };
+  }
+
+  function capitalizeFirst(str) {
+    if (!str) return '';
+    return str.charAt(0).toUpperCase() + str.slice(1);
+  }
+
+  async function analyzeReceiptsWithVisionAPI(receiptsList, userPrompt) {
+    const apiKey = (localStorage.getItem(AI_KEY_STORAGE) || '').trim();
+    const images = receiptsList.filter((r) => r && r.dataUrl);
+    if (!apiKey || !images.length) return null;
+
+    const systemPrompt =
+      'Eres un lector experto de boletas de compra y despensa en Chile. Devuelve SOLO JSON válido con este formato exacto: ' +
+      '{"actionType":"COMPRA","storeName":"Nombre local","items":[{"name":"Producto","quantity":1,"netContent":1,"unit":"un|g|kg|ml|L","price":1000}]}. ' +
+      'Si un producto viene por unidades/botellas/huevos usa unit="un", quantity=cantidad y netContent=1. ' +
+      'Si viene por peso/volumen (ej. 500g almendras) usa quantity=1, netContent=500, unit="g".';
+
+    // Detectar si es clave Gemini (AIza...) o OpenAI (sk-...)
+    if (apiKey.startsWith('AIza')) {
+      const parts = [{ text: `${systemPrompt}\nNota usuario: ${userPrompt || 'Desglosa esta boleta'}` }];
+      images.forEach((img) => {
+        const base64 = img.dataUrl.split(',')[1];
+        if (base64) {
+          parts.push({
+            inline_data: {
+              mime_type: 'image/jpeg',
+              data: base64
+            }
+          });
+        }
+      });
+
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: { responseMimeType: 'application/json' }
+          })
+        }
+      );
+      if (!resp.ok) throw new Error('No se pudo analizar la boleta con Gemini.');
+      const data = await resp.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      return JSON.parse(rawText);
+    }
+
+    if (apiKey.startsWith('sk-')) {
+      const content = [{ type: 'text', text: `${systemPrompt}\nNota usuario: ${userPrompt || 'Desglosa esta boleta'}` }];
+      images.forEach((img) => {
+        content.push({ type: 'image_url', image_url: { url: img.dataUrl } });
+      });
+
+      const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          response_format: { type: 'json_object' },
+          messages: [{ role: 'user', content }]
+        })
+      });
+      if (!resp.ok) throw new Error('No se pudo analizar la boleta con OpenAI.');
+      const data = await resp.json();
+      const rawText = data?.choices?.[0]?.message?.content || '';
+      return JSON.parse(rawText);
+    }
+
+    return null;
+  }
+
+  function openAIChatModal(prefillHint) {
+    toggleModal('modal-ai-assistant', true);
+    if (prefillHint && $('ai-chat-input')) {
+      $('ai-chat-input').placeholder = prefillHint;
+    }
+    renderAIChatModal();
+  }
+
+  function renderAIChatModal() {
+    const msgsBox = $('ai-chat-messages');
+    if (msgsBox) {
+      msgsBox.innerHTML = aiChatHistory
+        .map((m) => {
+          const isUser = m.role === 'user';
+          return `
+            <div class="flex ${isUser ? 'justify-end' : 'justify-start'}">
+              <div class="max-w-[85%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
+                isUser
+                  ? 'bg-slate-900 text-white rounded-br-xs'
+                  : 'bg-slate-100 text-slate-800 border border-slate-200 rounded-bl-xs'
+              }">
+                ${m.text}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+      msgsBox.scrollTop = msgsBox.scrollHeight;
+    }
+
+    // Miniaturas pendientes en el chat
+    const pendingBox = $('ai-chat-pending-photos');
+    if (pendingBox) {
+      if (!aiPendingReceipts.length) {
+        pendingBox.innerHTML = '';
+        pendingBox.classList.add('hidden');
+      } else {
+        pendingBox.classList.remove('hidden');
+        pendingBox.innerHTML = `
+          <div class="flex items-center gap-2 overflow-x-auto py-1">
+            ${aiPendingReceipts
+              .map(
+                (r, idx) => `
+              <div class="relative shrink-0 w-14 h-14 rounded-xl overflow-hidden border border-slate-300 bg-white">
+                ${
+                  r.dataUrl
+                    ? `<img src="${r.dataUrl}" class="w-full h-full object-cover" />`
+                    : `<div class="w-full h-full flex items-center justify-center text-[10px] font-bold">📄</div>`
+                }
+                <button type="button" data-ai-rm-photo="${idx}" class="absolute top-0.5 right-0.5 bg-rose-600 text-white rounded-full w-4 h-4 text-[9px] font-bold leading-none">✕</button>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        `;
+      }
+    }
+
+    // Tarjeta editable de desglose propuesto
+    const propBox = $('ai-proposed-card');
+    if (propBox) {
+      if (!aiProposedAction || !aiProposedAction.items.length) {
+        propBox.innerHTML = '';
+        propBox.classList.add('hidden');
+      } else {
+        const isConsume = aiProposedAction.actionType === 'CONSUMO';
+        const st = store ? store.getState() : { accounts: [] };
+        const accOpts = (st.accounts || [])
+          .map((a) => `<option value="${a.id}">[${a.entity}] ${a.name}</option>`)
+          .join('');
+        const totalAmt = aiProposedAction.items.reduce((s, it) => s + Number(it.price || 0), 0);
+
+        propBox.classList.remove('hidden');
+        propBox.innerHTML = `
+          <div class="rounded-2xl border-2 border-emerald-500/40 bg-emerald-50/50 p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-slate-900">
+                ${isConsume ? '🍽️ Descontar de Despensa' : '🧾 Desglose de Compra'}
+              </span>
+              <button type="button" id="btn-ai-add-row" class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-white border border-slate-300 text-slate-700">
+                + Ítem
+              </button>
+            </div>
+
+            ${
+              !isConsume
+                ? `
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Cuenta de pago</label>
+                  <select id="ai-prop-account" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-[11px] bg-white font-semibold">
+                    ${accOpts}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Local / Comercio</label>
+                  <input type="text" id="ai-prop-store" value="${aiProposedAction.storeName || 'Compra'}" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-[11px] bg-white font-semibold" />
+                </div>
+              </div>
+            `
+                : ''
+            }
+
+            <div class="space-y-1.5 max-h-48 overflow-y-auto">
+              ${aiProposedAction.items
+                .map(
+                  (it, idx) => `
+                <div class="bg-white rounded-xl border border-slate-200 p-2 space-y-1.5 text-xs">
+                  <div class="flex items-center gap-1.5">
+                    <input type="text" data-ai-field="name" data-ai-idx="${idx}" value="${it.name}" placeholder="Producto" class="flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-800" />
+                    <button type="button" data-ai-del-row="${idx}" class="text-rose-600 font-bold px-1.5 py-0.5 rounded bg-rose-50 text-[11px]">✕</button>
+                  </div>
+                  <div class="grid ${isConsume ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5">
+                    <div>
+                      <span class="block text-[9px] text-slate-400 font-bold">${it.unit === 'un' ? 'Cantidad' : 'Peso/Vol'}</span>
+                      <input type="number" step="any" data-ai-field="amount" data-ai-idx="${idx}" value="${it.unit === 'un' ? it.quantity : it.netContent}" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold" />
+                    </div>
+                    <div>
+                      <span class="block text-[9px] text-slate-400 font-bold">Medida</span>
+                      <select data-ai-field="unit" data-ai-idx="${idx}" class="w-full rounded-lg border border-slate-200 px-1.5 py-1 text-xs bg-white font-semibold">
+                        <option value="un" ${it.unit === 'un' ? 'selected' : ''}>un</option>
+                        <option value="g" ${it.unit === 'g' ? 'selected' : ''}>g</option>
+                        <option value="ml" ${it.unit === 'ml' ? 'selected' : ''}>ml</option>
+                        <option value="kg" ${it.unit === 'kg' ? 'selected' : ''}>kg</option>
+                        <option value="L" ${it.unit === 'L' ? 'selected' : ''}>L</option>
+                      </select>
+                    </div>
+                    ${
+                      !isConsume
+                        ? `
+                      <div>
+                        <span class="block text-[9px] text-slate-400 font-bold">Precio ($)</span>
+                        <input type="number" data-ai-field="price" data-ai-idx="${idx}" value="${it.price || 0}" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-900" />
+                      </div>
+                    `
+                        : ''
+                    }
+                  </div>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+
+            <button type="button" id="btn-ai-confirm-action" class="w-full py-2.5 rounded-xl btn-accent text-xs font-extrabold shadow-sm">
+              ${
+                isConsume
+                  ? `✅ Descontar ${aiProposedAction.items.length} producto(s) de Despensa`
+                  : `✅ Guardar Compra (${fmtCLP(totalAmt)}) y Sumar a Despensa`
+              }
+            </button>
+          </div>
+        `;
+      }
+    }
+  }
+
+  async function processAIChatSubmission() {
+    const input = $('ai-chat-input');
+    const text = (input?.value || '').trim();
+    const hasPhotos = aiPendingReceipts.length > 0;
+
+    if (!text && !hasPhotos) {
+      return showNotice('Sube una boleta o escribe qué compraste/usaste.', true);
+    }
+
+    if (text) {
+      aiChatHistory.push({ role: 'user', text });
+    } else {
+      aiChatHistory.push({ role: 'user', text: `📷 Subí ${aiPendingReceipts.length} foto(s) de boleta.` });
+    }
+    if (input) input.value = '';
+    renderAIChatModal();
+
+    try {
+      let parsed = null;
+      if (hasPhotos) {
+        aiChatHistory.push({ role: 'bot', text: '⏳ Analizando boleta...' });
+        renderAIChatModal();
+        parsed = await analyzeReceiptsWithVisionAPI(aiPendingReceipts, text);
+        aiChatHistory.pop();
+      }
+
+      if (!parsed && text) {
+        parsed = parseNaturalTextToItems(text);
+      }
+
+      if (parsed && Array.isArray(parsed.items) && parsed.items.length) {
+        aiProposedAction = {
+          actionType: parsed.actionType || 'COMPRA',
+          storeName: parsed.storeName || 'Compra',
+          items: parsed.items.map((it) => ({
+            name: it.name || 'Producto',
+            quantity: Number(it.quantity || 1),
+            netContent: Number(it.netContent || 1),
+            unit: it.unit || 'un',
+            price: Number(it.price || 0)
+          }))
+        };
+        aiChatHistory.push({
+          role: 'bot',
+          text:
+            aiProposedAction.actionType === 'CONSUMO'
+              ? `Listo, detecté ${aiProposedAction.items.length} producto(s) para descontar de tu despensa. Revisa y confirma abajo:`
+              : `Listo, desglosé ${aiProposedAction.items.length} producto(s). Revisa cantidades o precios si hace falta y confirma abajo:`
+        });
+      } else {
+        // Si subió foto sin API key de visión configurada, creamos una fila lista para completar rápido
+        aiProposedAction = {
+          actionType: 'COMPRA',
+          storeName: 'Compra',
+          items: [{ name: text || 'Producto boleta', quantity: 1, netContent: 1, unit: 'un', price: 0 }]
+        };
+        aiChatHistory.push({
+          role: 'bot',
+          text: 'Adjunté tu foto de boleta. Escribe los productos en el chat (ej: "6 aguas $4200, 500g almendras $6500") o edita la lista abajo para guardar todo junto.'
+        });
+      }
+    } catch (err) {
+      aiChatHistory.push({
+        role: 'bot',
+        text: `⚠️ ${err.message || 'No pude leer la imagen automáticamente.'} Puedes escribir los ítems aquí mismo (ej: "12 huevos $3800, 1L leche $1300").`
+      });
+    }
+
+    renderAIChatModal();
+  }
+
+  function executeAIProposedAction() {
+    if (!aiProposedAction || !aiProposedAction.items.length || !store) return;
+    const st = store.getState();
+
+    if (aiProposedAction.actionType === 'CONSUMO') {
+      let appliedCount = 0;
+      aiProposedAction.items.forEach((it) => {
+        const prod = (st.products || []).find(
+          (p) => p.mode === 'CONSUMO_RECURRENTE' && String(p.name || '').toLowerCase() === String(it.name || '').toLowerCase()
+        );
+        const qtyToUse = it.unit === 'un' ? Number(it.quantity || 1) : Number(it.netContent || 1);
+        if (prod) {
+          applyProductConsumption(prod.id, qtyToUse, selectedDate);
+          appliedCount += 1;
+        }
+      });
+
+      aiChatHistory.push({
+        role: 'bot',
+        text:
+          appliedCount > 0
+            ? `✅ Descontado en tu despensa (${appliedCount} producto(s) actualizado(s)).`
+            : '⚠️ No encontré esos nombres exactos en tu despensa. Agrégalos primero o revisa el nombre.'
+      });
+      aiProposedAction = null;
+      renderAIChatModal();
+      return;
+    }
+
+    // Caso COMPRA
+    const accId = $('ai-prop-account')?.value || (st.accounts[0] && st.accounts[0].id);
+    const acc = (st.accounts || []).find((a) => String(a.id) === String(accId));
+    if (!acc) return showNotice('Crea o selecciona una cuenta primero.', true);
+
+    const storeName = ($('ai-prop-store')?.value || aiProposedAction.storeName || 'Compra').trim();
+    const txDate = selectedDate || new Date().toISOString().split('T')[0];
+    const meta = { storeName, date: txDate, season: 'COMUN', geo: null };
+
+    let totalAmount = 0;
+    aiProposedAction.items.forEach((it) => {
+      const price = Math.max(0, Number(it.price || 0));
+      totalAmount += price;
+      syncItemToPantry(
+        st,
+        {
+          name: it.name,
+          price,
+          quantity: it.unit === 'un' ? Math.max(1, Number(it.quantity || 1)) : 1,
+          mode: 'CONSUMO_RECURRENTE',
+          netContent: it.unit === 'un' ? 1 : Math.max(0.1, Number(it.netContent || 1)),
+          unit: it.unit || 'un',
+          storeName
+        },
+        meta
+      );
+    });
+
+    if (totalAmount > 0) {
+      acc.balance -= totalAmount;
+      st.transactions.unshift({
+        id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        type: 'GASTO',
+        entity: acc.entity,
+        accountId: acc.id,
+        category: 'Alimentación',
+        amount: totalAmount,
+        note: `${storeName} (${aiProposedAction.items.map((i) => i.name).join(', ')})`,
+        date: txDate,
+        receipt: aiPendingReceipts[0] || null,
+        receipts: aiPendingReceipts.slice(),
+        geo: null
+      });
+      st.transactions.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    }
+
+    store.commit();
+    aiChatHistory.push({
+      role: 'bot',
+      text: `🎉 ¡Guardado! Se sumaron ${aiProposedAction.items.length} producto(s) a tu Despensa${totalAmount > 0 ? ` y se descontó ${fmtCLP(totalAmount)} de ${acc.name}` : ''}.`
+    });
+    aiProposedAction = null;
+    aiPendingReceipts = [];
+    renderAll();
+    renderAIChatModal();
+    showNotice('Compra y despensa actualizadas.');
+  }
+
+  // =========================================================================
+  // PERSISTENCIA Y FOTOS
+  // =========================================================================
+
   function persistCameraSessionSnapshot() {
     const payload = {
       activeTab,
@@ -277,7 +772,8 @@
       trfNote: $('trf-note')?.value || '',
       trfDate: $('trf-date')?.value || selectedDate,
       currentReceipts,
-      modeReceipts
+      modeReceipts,
+      aiPendingReceipts
     };
     safeStorageSet(sessionStorage, CAMERA_SESSION_KEY, JSON.stringify(payload));
   }
@@ -292,6 +788,7 @@
       if (snap.activeTab) activeTab = snap.activeTab;
       if (snap.activeTxMode) activeTxMode = snap.activeTxMode;
       if (Array.isArray(snap.currentReceipts)) currentReceipts = snap.currentReceipts;
+      if (Array.isArray(snap.aiPendingReceipts)) aiPendingReceipts = snap.aiPendingReceipts;
       if (snap.modeReceipts) {
         modeReceipts.GASTO_RAPIDO = normalizeReceiptList(snap.modeReceipts.GASTO_RAPIDO);
         modeReceipts.INGRESO = normalizeReceiptList(snap.modeReceipts.INGRESO);
@@ -325,13 +822,13 @@
 
     const items = normalizeReceiptList(list);
     if (!items.length) {
-      statusEl.textContent = 'Aún no hay fotos adjuntas.';
+      statusEl.textContent = '';
       previewWrap.innerHTML = '';
       previewWrap.classList.add('hidden');
       return;
     }
 
-    statusEl.textContent = `✅ ${items.length} foto(s)/archivo(s) lista(s) para guardar`;
+    statusEl.textContent = `✅ ${items.length} foto(s)/archivo(s) lista(s)`;
     previewWrap.classList.remove('hidden');
 
     previewWrap.innerHTML = `
@@ -344,11 +841,11 @@
                 : `data-rm-mode="${modeKey}" data-rm-idx="${idx}"`;
             if (item.dataUrl) {
               return `
-              <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-white p-1.5 shadow-sm">
-                <img src="${item.dataUrl}" alt="${item.name || 'Boleta'}" class="w-full h-28 object-cover rounded-lg bg-slate-100" />
-                <div class="flex items-center justify-between gap-1 pt-1.5 text-[10px]">
+              <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-white p-1.5 shadow-2xs">
+                <img src="${item.dataUrl}" alt="${item.name || 'Boleta'}" class="w-full h-24 object-cover rounded-lg bg-slate-100" />
+                <div class="flex items-center justify-between gap-1 pt-1 text-[10px]">
                   <span class="text-slate-700 font-semibold truncate">${item.name || `Foto ${idx + 1}`}</span>
-                  <button type="button" ${rmAttrs} class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">✕</button>
+                  <button type="button" ${rmAttrs} class="text-rose-600 font-bold px-1.5 py-0.5 rounded bg-rose-50 shrink-0">✕</button>
                 </div>
               </div>
             `;
@@ -356,7 +853,7 @@
             return `
             <div class="rounded-xl border border-slate-200 bg-white p-2 flex items-center justify-between gap-1 text-[10px]">
               <span class="font-semibold text-slate-700 truncate">📄 ${item.name || 'Archivo'}</span>
-              <button type="button" ${rmAttrs} class="text-rose-600 font-bold px-2 py-0.5 rounded bg-rose-50 shrink-0">✕</button>
+              <button type="button" ${rmAttrs} class="text-rose-600 font-bold px-1.5 py-0.5 rounded bg-rose-50 shrink-0">✕</button>
             </div>
           `;
           })
@@ -559,7 +1056,7 @@
 
     store.commit();
     renderAll();
-    showNotice(`${cleanName} agregado a tu despensa (${stock} ${unit}).`);
+    showNotice(`${cleanName} guardado en despensa (${stock} ${unit}).`);
   }
 
   function applyProductConsumption(prodId, amountToConsume, consumeDate) {
@@ -704,6 +1201,29 @@
   }
 
   function simplifyProductRegistrationUI() {
+    // Banner notorio del Chatbot IA / MCP en Registrar
+    const regSection = $('view-registrar');
+    if (regSection && !$('ai-banner-registrar')) {
+      const banner = document.createElement('div');
+      banner.id = 'ai-banner-registrar';
+      banner.className = 'rounded-2xl p-3.5 text-white shadow-md flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition';
+      banner.style.background = 'linear-gradient(135deg, #0f172a 0%, #065f46 100%)';
+      banner.innerHTML = `
+        <div class="space-y-0.5">
+          <div class="text-xs font-extrabold flex items-center gap-1.5">
+            <span>✨ Escanear Boleta con IA</span>
+            <span class="text-[9px] uppercase px-1.5 py-0.5 rounded bg-white/20">Rápido</span>
+          </div>
+          <p class="text-[11px] text-slate-200 leading-snug">Sube una foto o dicta la compra y se desglosa sola sin anotar 1 por 1.</p>
+        </div>
+        <button type="button" class="px-3 py-2 rounded-xl bg-white text-slate-900 text-xs font-extrabold shrink-0 shadow-xs">
+          Abrir IA
+        </button>
+      `;
+      banner.addEventListener('click', () => openAIChatModal('Sube tu boleta o escribe: "6 aguas $4200, 12 huevos $3800"...'));
+      regSection.insertBefore(banner, regSection.firstChild);
+    }
+
     const purchaseForm = $('form-COMPRA_DETALLADA');
     if (purchaseForm) {
       if (!$('shop-date')) {
@@ -711,7 +1231,7 @@
         const anchor = storeInput?.parentElement?.parentElement || purchaseForm;
         const dateWrap = document.createElement('div');
         dateWrap.innerHTML = `
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha de compra</label>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Fecha</label>
           <input type="date" id="shop-date" value="${selectedDate}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
         `;
         anchor.appendChild(dateWrap);
@@ -722,22 +1242,22 @@
         const modeParent = oldModeSel.parentElement;
         oldModeSel.classList.add('hidden');
         const label = modeParent.querySelector('label');
-        if (label) label.textContent = '¿Qué tipo de producto es?';
+        if (label) label.textContent = '¿Cómo se mide?';
 
         const simpleSel = document.createElement('select');
         simpleSel.id = 'item-kind-simple';
         simpleSel.className = 'w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white font-semibold text-slate-800';
         simpleSel.innerHTML = `
-          <option value="UNIT_ITEM">📦 Por unidades / botellas / cajas (Ej: Agua, Leche Protein, Huevos)</option>
-          <option value="WEIGHT_ITEM">⚖️ Por peso o litros (Ej: Almendras 500 g, Aceite 1 L)</option>
-          <option value="WEAR_ITEM">👕 Ropa, calzado o artículo de uso</option>
+          <option value="UNIT_ITEM">📦 Unidades / botellas (Ej: Agua, Leche, Huevos)</option>
+          <option value="WEIGHT_ITEM">⚖️ Peso o litros (Ej: Almendras 500 g, Aceite 1 L)</option>
+          <option value="WEAR_ITEM">👕 Ropa o artículo de uso</option>
         `;
         modeParent.appendChild(simpleSel);
       }
 
       const nameInput = $('item-name');
       if (nameInput) {
-        nameInput.placeholder = 'Ej: Agua, Leche Protein, Huevos, Almendras...';
+        nameInput.placeholder = 'Ej: Agua, Leche Protein, Huevos...';
       }
 
       const priceInput = $('item-price');
@@ -747,7 +1267,7 @@
           grid.className = 'grid grid-cols-2 gap-2';
           const qtyWrap = document.createElement('div');
           qtyWrap.innerHTML = `
-            <label id="lbl-item-qty" class="block text-[11px] font-semibold text-slate-600 mb-1">¿Cuántas unidades/botellas?</label>
+            <label id="lbl-item-qty" class="block text-[11px] font-semibold text-slate-600 mb-1">Cantidad</label>
             <input type="number" id="item-qty" value="1" min="1" step="1" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
           `;
           grid.insertBefore(qtyWrap, priceInput.parentElement);
@@ -761,7 +1281,7 @@
       const unitField = $('field-unit');
       if (contentField) {
         const lbl = contentField.querySelector('label');
-        if (lbl) lbl.textContent = 'Peso o volumen de cada uno';
+        if (lbl) lbl.textContent = 'Contenido c/u';
       }
       if (unitField) {
         const lbl = unitField.querySelector('label');
@@ -769,21 +1289,12 @@
         const unitSel = $('item-unit');
         if (unitSel) {
           unitSel.innerHTML = `
-            <option value="g">g (gramos)</option>
-            <option value="kg">kg (kilos)</option>
-            <option value="ml">ml (mililitros)</option>
-            <option value="L">L (litros)</option>
+            <option value="g">g</option>
+            <option value="kg">kg</option>
+            <option value="ml">ml</option>
+            <option value="L">L</option>
           `;
         }
-      }
-
-      if (!$('item-helper-hint') && priceInput) {
-        const hint = document.createElement('div');
-        hint.id = 'item-helper-hint';
-        hint.className = 'text-[11px] text-slate-500 bg-slate-100/80 px-2.5 py-1.5 rounded-lg';
-        hint.textContent = '💡 Ej: si compraste 6 botellas de agua o 12 huevos, pon 6 o 12.';
-        const targetBox = priceInput.closest('.grid')?.parentElement;
-        if (targetBox) targetBox.appendChild(hint);
       }
     }
 
@@ -812,24 +1323,20 @@
       if (!$(`receipt-box-${modeKey}`)) {
         const recBox = document.createElement('div');
         recBox.id = `receipt-box-${modeKey}`;
-        recBox.className = 'bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2';
+        recBox.className = 'bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1.5';
         recBox.innerHTML = `
-          <div class="flex items-center justify-between">
-            <label class="block text-[11px] font-bold text-slate-700">Boletas / Fotos del comprobante</label>
-            <span class="text-[10px] text-slate-400">Puedes sumar varias</span>
-          </div>
           <div class="grid grid-cols-2 gap-2">
-            <label class="py-2 px-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 text-center cursor-pointer shadow-2xs active:scale-[0.99] transition">
-              📷 Tomar Foto
+            <label class="py-2 px-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 text-center cursor-pointer">
+              📷 Foto Boleta
               <input type="file" id="receipt-cam-${modeKey}" accept="image/*" capture="environment" class="hidden" />
             </label>
-            <label class="py-2 px-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 text-center cursor-pointer shadow-2xs active:scale-[0.99] transition">
+            <label class="py-2 px-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 text-center cursor-pointer">
               🖼️ Galería / PDF
               <input type="file" id="receipt-file-${modeKey}" accept="image/*,.pdf" multiple class="hidden" />
             </label>
           </div>
           <div id="receipt-status-${modeKey}" class="text-[11px] font-medium text-slate-500"></div>
-          <div id="receipt-preview-${modeKey}" class="hidden pt-1"></div>
+          <div id="receipt-preview-${modeKey}" class="hidden"></div>
         `;
         const saveBtn = $(btnId);
         if (saveBtn && saveBtn.parentElement === form) {
@@ -842,57 +1349,42 @@
   }
 
   function ensureQuickPantryBar() {
-    const pantryList = $('pantry-stock-list');
-    if (!pantryList) return;
-
-    if (!$('add-existing-pantry-card')) {
-      const addCard = document.createElement('div');
-      addCard.id = 'add-existing-pantry-card';
-      addCard.className = 'bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2 mb-3';
-      addCard.innerHTML = `
-        <div class="text-xs font-extrabold text-slate-800">➕ Anotar producto que ya tienes en casa</div>
-        <input type="text" id="existing-pantry-name" placeholder="Ej: Huevos, Almendras, Agua..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
-        <div class="grid grid-cols-3 gap-2">
-          <div>
-            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Stock actual</label>
-            <input type="number" id="existing-pantry-stock" value="1" min="0.1" step="any" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
-          </div>
-          <div>
-            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Medida</label>
-            <select id="existing-pantry-unit" class="w-full rounded-xl border border-slate-300 px-2 py-1.5 text-xs bg-white font-semibold">
-              <option value="un">un</option>
-              <option value="g">g</option>
-              <option value="ml">ml</option>
-              <option value="kg">kg</option>
-              <option value="L">L</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Uso habitual</label>
-            <input type="number" id="existing-pantry-step" value="1" min="0.1" step="any" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
-          </div>
+    const pantryView = $('view-despensa');
+    if (pantryView && !$('ai-banner-despensa')) {
+      const banner = document.createElement('div');
+      banner.id = 'ai-banner-despensa';
+      banner.className = 'rounded-2xl p-3.5 text-white shadow-md flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition';
+      banner.style.background = 'linear-gradient(135deg, #0f172a 0%, #065f46 100%)';
+      banner.innerHTML = `
+        <div class="space-y-0.5">
+          <div class="text-xs font-extrabold">✨ Despensa por Chat o Boleta</div>
+          <p class="text-[11px] text-slate-200 leading-snug">Dile "usé 2 huevos y 40g almendras" o sube tu boleta.</p>
         </div>
-        <button type="button" id="btn-add-existing-pantry" class="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
-          Guardar en Despensa
+        <button type="button" class="px-3 py-2 rounded-xl bg-white text-slate-900 text-xs font-extrabold shrink-0">
+          Usar IA
         </button>
       `;
-      pantryList.parentElement.insertBefore(addCard, pantryList);
+      banner.addEventListener('click', () => openAIChatModal('Ej: "usé 1 huevo y 40g almendras" o sube una boleta...'));
+      pantryView.insertBefore(banner, pantryView.firstChild);
     }
+
+    const pantryList = $('pantry-stock-list');
+    if (!pantryList) return;
 
     if (!$('quick-pantry-consume-card')) {
       const card = document.createElement('div');
       card.id = 'quick-pantry-consume-card';
-      card.className = 'bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5 mb-3';
+      card.className = 'bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2 mb-3';
       card.innerHTML = `
         <div class="flex items-center justify-between">
-          <span class="text-xs font-extrabold text-slate-800">⚡ Descontar lo que usaste</span>
+          <span class="text-xs font-extrabold text-slate-800">⚡ Descontar uso rápido</span>
           <span id="quick-pantry-avail-hint" class="text-[11px] font-semibold text-slate-500"></span>
         </div>
         <select id="quick-pantry-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white font-bold text-slate-800">
           <option value="">Selecciona un producto...</option>
         </select>
         <div class="flex items-center gap-2">
-          <input type="number" id="quick-pantry-amount" value="1" min="0.1" step="any" placeholder="Ej: 1 o 40" class="w-24 rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white font-bold text-slate-900" />
+          <input type="number" id="quick-pantry-amount" value="1" min="0.1" step="any" placeholder="Cant." class="w-24 rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white font-bold text-slate-900" />
           <span id="quick-pantry-unit-label" class="text-xs font-bold text-slate-600 min-w-[28px]">un</span>
           <button type="button" id="btn-quick-pantry-apply" class="flex-1 py-2 px-3 rounded-xl btn-accent text-xs font-bold text-center">
             Descontar
@@ -900,6 +1392,44 @@
         </div>
       `;
       pantryList.parentElement.insertBefore(card, pantryList);
+    }
+
+    if (!$('add-existing-pantry-details')) {
+      const det = document.createElement('details');
+      det.id = 'add-existing-pantry-details';
+      det.className = 'bg-white border border-slate-200 rounded-2xl p-3 mb-3';
+      det.innerHTML = `
+        <summary class="text-xs font-bold text-slate-700 cursor-pointer select-none">
+          ➕ Anotar manualmente lo que ya tienes en casa
+        </summary>
+        <div class="pt-2.5 space-y-2">
+          <input type="text" id="existing-pantry-name" placeholder="Ej: Huevos, Almendras, Agua..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white" />
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Stock actual</label>
+              <input type="number" id="existing-pantry-stock" value="1" min="0.1" step="any" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Medida</label>
+              <select id="existing-pantry-unit" class="w-full rounded-xl border border-slate-300 px-2 py-1.5 text-xs bg-white font-semibold">
+                <option value="un">un</option>
+                <option value="g">g</option>
+                <option value="ml">ml</option>
+                <option value="kg">kg</option>
+                <option value="L">L</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Uso habitual</label>
+              <input type="number" id="existing-pantry-step" value="1" min="0.1" step="any" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+            </div>
+          </div>
+          <button type="button" id="btn-add-existing-pantry" class="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
+            Guardar en Despensa
+          </button>
+        </div>
+      `;
+      pantryList.parentElement.insertBefore(det, pantryList);
     }
   }
 
@@ -925,7 +1455,7 @@
     if (activeProd) {
       if ($('quick-pantry-unit-label')) $('quick-pantry-unit-label').textContent = activeProd.unit || 'un';
       if ($('quick-pantry-avail-hint')) {
-        $('quick-pantry-avail-hint').textContent = `Stock actual: ${activeProd.stockCurrent} ${activeProd.unit}`;
+        $('quick-pantry-avail-hint').textContent = `Stock: ${activeProd.stockCurrent} ${activeProd.unit}`;
       }
       const amtInput = $('quick-pantry-amount');
       if (amtInput && (!amtInput.dataset.touched || amtInput.dataset.prodId !== String(activeProd.id))) {
@@ -947,6 +1477,18 @@
   }
 
   function enhanceNavigationUX() {
+    // Botón flotante muy notorio para abrir el Chatbot de Boletas y Despensa desde cualquier lugar
+    if (!$('fab-ai-assistant')) {
+      const fab = document.createElement('button');
+      fab.type = 'button';
+      fab.id = 'fab-ai-assistant';
+      fab.className = 'fixed bottom-18 right-3.5 z-40 rounded-full px-4 py-3 text-white font-extrabold text-xs shadow-xl flex items-center gap-2 border border-white/20 active:scale-95 transition';
+      fab.style.background = 'linear-gradient(135deg, #0f172a 0%, #059669 100%)';
+      fab.innerHTML = `<span class="text-base leading-none">✨</span><span>Boleta / Despensa IA</span>`;
+      fab.addEventListener('click', () => openAIChatModal());
+      document.body.appendChild(fab);
+    }
+
     const nav = document.querySelector('nav');
     if (nav) {
       nav.className = 'fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]';
@@ -966,6 +1508,9 @@
     }
 
     const main = document.querySelector('main');
+    if (main) {
+      main.classList.add('pb-32');
+    }
     if (main && !$('view-calendario')) {
       const sec = document.createElement('section');
       sec.id = 'view-calendario';
@@ -992,7 +1537,7 @@
             <div class="flex items-center gap-2">
               <span id="cal-day-expense-badge" class="text-xs font-extrabold text-rose-600">-$0</span>
               <button type="button" id="btn-cal-go-register" class="px-3 py-1.5 rounded-xl btn-accent text-[11px] font-bold">
-                + Registrar aquí
+                + Registrar
               </button>
             </div>
           </div>
@@ -1001,7 +1546,7 @@
 
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-3">
           <div class="border-b border-slate-100 pb-2">
-            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">📊 Totales y Comparación Temporal</h3>
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">📊 Comparación Temporal</h3>
             <p id="cal-comp-subtitle" class="text-[11px] text-slate-500"></p>
           </div>
           <div id="cal-comparative-cards" class="space-y-2.5"></div>
@@ -1017,6 +1562,46 @@
 
     const container = document.createElement('div');
     container.innerHTML = `
+      <!-- MODAL CHATBOT IA / MCP BOLETAS Y DESPENSA -->
+      <div id="modal-ai-assistant" class="hidden fixed inset-0 z-50 bg-slate-900/70 flex items-end sm:items-center justify-center p-2 sm:p-4">
+        <div class="bg-white rounded-3xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+          <div class="px-4 py-3 text-white flex items-center justify-between" style="background: linear-gradient(135deg, #0f172a 0%, #065f46 100%);">
+            <div>
+              <div class="text-sm font-extrabold flex items-center gap-1.5">✨ Asistente IA · Boletas y Despensa</div>
+              <div class="text-[10px] text-slate-200">Sube tu boleta o escribe qué compraste / usaste</div>
+            </div>
+            <button type="button" id="btn-close-ai-assistant" class="w-8 h-8 rounded-full bg-white/15 text-white font-bold flex items-center justify-center">✕</button>
+          </div>
+
+          <div id="ai-chat-messages" class="p-3.5 space-y-2.5 overflow-y-auto flex-1 max-h-60 bg-white"></div>
+
+          <div class="px-3.5 pb-2 bg-white space-y-2">
+            <div id="ai-chat-pending-photos" class="hidden"></div>
+            <div id="ai-proposed-card" class="hidden"></div>
+          </div>
+
+          <div class="p-3 bg-slate-50 border-t border-slate-200 space-y-2">
+            <div class="flex items-center gap-2">
+              <label class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer shrink-0">
+                📷 Foto Boleta
+                <input type="file" id="ai-receipt-cam-input" accept="image/*" capture="environment" class="hidden" />
+              </label>
+              <label class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer shrink-0">
+                🖼️ Galería
+                <input type="file" id="ai-receipt-file-input" accept="image/*" multiple class="hidden" />
+              </label>
+              <span class="text-[10px] text-slate-400 truncate">Desglosa productos solo</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="text" id="ai-chat-input" placeholder="Ej: 6 aguas $4200, 500g almendras $6500..." class="flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-xs bg-white" />
+              <button type="button" id="btn-ai-chat-send" class="px-4 py-2.5 rounded-xl btn-accent text-xs font-extrabold shrink-0">
+                Enviar
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div id="modal-edit-account" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
         <div class="bg-white rounded-2xl w-full max-w-sm p-4 space-y-3.5 shadow-xl">
           <div class="flex justify-between items-center border-b border-slate-100 pb-2">
@@ -1149,42 +1734,10 @@
     extraBox.id = 'purchase-season-discount-box';
     extraBox.className = 'bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2.5';
     extraBox.innerHTML = `
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Precio</label>
-          <select id="shop-season" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white font-semibold">
-            <option value="COMUN">🏷️ Precio Normal</option>
-            <option value="OFERTA">🔥 En Oferta</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ubicación</label>
-          <button type="button" id="btn-locate-store" class="w-full py-1.5 px-2 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-800 truncate">
-            📍 Detectar Lugar
-          </button>
-        </div>
-      </div>
-      <div id="shop-geo-label" class="hidden text-[11px] text-slate-600 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 truncate"></div>
-
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Subtotal ($)</label>
-          <input type="number" id="shop-subtotal" placeholder="Automático" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
-        </div>
-        <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Descuento ($)</label>
-          <input type="number" id="shop-discount" value="0" min="0" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
-        </div>
-      </div>
-
       <div class="space-y-1.5">
-        <div class="flex items-center justify-between">
-          <label class="block text-[11px] font-bold text-slate-700">Boletas / Fotos de compra</label>
-          <span class="text-[10px] text-slate-400">Puedes sumar varias</span>
-        </div>
         <div class="grid grid-cols-2 gap-2">
           <label class="py-2 px-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 text-center cursor-pointer">
-            📷 Tomar Foto
+            📷 Foto Boleta
             <input type="file" id="receipt-camera-input" accept="image/*" capture="environment" class="hidden" />
           </label>
           <label class="py-2 px-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 text-center cursor-pointer">
@@ -1193,8 +1746,42 @@
           </label>
         </div>
         <div id="receipt-file-status" class="text-[11px] font-medium text-slate-500"></div>
-        <div id="receipt-draft-preview" class="hidden pt-1"></div>
+        <div id="receipt-draft-preview" class="hidden"></div>
       </div>
+
+      <details class="pt-1">
+        <summary class="text-[11px] font-bold text-slate-500 cursor-pointer select-none">
+          ⚙️ Opciones extra (descuento, oferta, ubicación)
+        </summary>
+        <div class="pt-2.5 space-y-2">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Precio</label>
+              <select id="shop-season" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white font-semibold">
+                <option value="COMUN">🏷️ Normal</option>
+                <option value="OFERTA">🔥 Oferta</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ubicación</label>
+              <button type="button" id="btn-locate-store" class="w-full py-1.5 px-2 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-800 truncate">
+                📍 Detectar
+              </button>
+            </div>
+          </div>
+          <div id="shop-geo-label" class="hidden text-[11px] text-slate-600 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 truncate"></div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Subtotal ($)</label>
+              <input type="number" id="shop-subtotal" placeholder="Automático" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Descuento ($)</label>
+              <input type="number" id="shop-discount" value="0" min="0" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white" />
+            </div>
+          </div>
+        </div>
+      </details>
     `;
 
     if (saveBtn && saveBtn.parentElement === purchaseForm) {
@@ -1204,28 +1791,51 @@
     }
   }
 
-  function ensureGoogleMapsSettingsCard() {
+  function ensureSettingsCards() {
     const cloudSection = $('view-cloud');
-    if (!cloudSection || $('gmaps-api-card')) return;
+    if (!cloudSection) return;
 
-    const card = document.createElement('div');
-    card.id = 'gmaps-api-card';
-    card.className = 'bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-2.5';
-    card.innerHTML = `
-      <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">📍 Google Maps Georreferencia</h3>
-      <p class="text-[11px] text-slate-500">Guarda tu clave de Google Maps (Geocoding / Places) para georreferenciar locales al comprar.</p>
-      <input type="password" id="gmaps-key-input" placeholder="AIzaSy..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono" />
-      <button type="button" id="btn-save-gmaps-key" class="w-full py-2.5 btn-accent rounded-xl text-xs font-bold">
-        Guardar Clave Google Maps
-      </button>
-      <div id="gmaps-key-status" class="text-[11px] font-semibold text-slate-600"></div>
-    `;
-    cloudSection.appendChild(card);
+    if (!$('ai-vision-key-card')) {
+      const aiCard = document.createElement('div');
+      aiCard.id = 'ai-vision-key-card';
+      aiCard.className = 'bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-2.5';
+      aiCard.innerHTML = `
+        <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">✨ IA Lector de Boletas (Opcional)</h3>
+        <p class="text-[11px] text-slate-500">Pega tu API Key de Gemini (<code>AIza...</code>) u OpenAI (<code>sk-...</code>) para leer fotos de boletas automáticamente.</p>
+        <input type="password" id="ai-vision-key-input" placeholder="AIzaSy... o sk-..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono" />
+        <button type="button" id="btn-save-ai-vision-key" class="w-full py-2.5 btn-accent rounded-xl text-xs font-bold">
+          Guardar Clave IA
+        </button>
+        <div id="ai-vision-key-status" class="text-[11px] font-semibold text-slate-600"></div>
+      `;
+      cloudSection.insertBefore(aiCard, cloudSection.firstChild);
 
-    const savedKey = localStorage.getItem(GMAPS_KEY_STORAGE);
-    if (savedKey && $('gmaps-key-input') && $('gmaps-key-status')) {
-      $('gmaps-key-input').value = savedKey;
-      $('gmaps-key-status').textContent = '✅ Clave de Google Maps configurada.';
+      const savedAiKey = localStorage.getItem(AI_KEY_STORAGE);
+      if (savedAiKey && $('ai-vision-key-input') && $('ai-vision-key-status')) {
+        $('ai-vision-key-input').value = savedAiKey;
+        $('ai-vision-key-status').textContent = '✅ Lector IA de boletas activo.';
+      }
+    }
+
+    if (!$('gmaps-api-card')) {
+      const card = document.createElement('div');
+      card.id = 'gmaps-api-card';
+      card.className = 'bg-white rounded-2xl p-3.5 border border-slate-200 card-shadow space-y-2.5';
+      card.innerHTML = `
+        <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">📍 Google Maps Georreferencia</h3>
+        <input type="password" id="gmaps-key-input" placeholder="AIzaSy..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono" />
+        <button type="button" id="btn-save-gmaps-key" class="w-full py-2.5 btn-accent rounded-xl text-xs font-bold">
+          Guardar Clave Google Maps
+        </button>
+        <div id="gmaps-key-status" class="text-[11px] font-semibold text-slate-600"></div>
+      `;
+      cloudSection.appendChild(card);
+
+      const savedKey = localStorage.getItem(GMAPS_KEY_STORAGE);
+      if (savedKey && $('gmaps-key-input') && $('gmaps-key-status')) {
+        $('gmaps-key-input').value = savedKey;
+        $('gmaps-key-status').textContent = '✅ Clave de Google Maps configurada.';
+      }
     }
   }
 
@@ -1360,25 +1970,8 @@
     $('field-unit')?.classList.toggle('hidden', !showWeight);
 
     const qtyLbl = $('lbl-item-qty');
-    const hint = $('item-helper-hint');
-    if (kind === 'UNIT_ITEM') {
-      if (qtyLbl) qtyLbl.textContent = '¿Cuántas unidades o botellas?';
-      if (hint) {
-        hint.textContent = '💡 Ej: si compraste 6 botellas de agua o 12 huevos, escribe 6 o 12.';
-        hint.classList.remove('hidden');
-      }
-    } else if (kind === 'WEIGHT_ITEM') {
-      if (qtyLbl) qtyLbl.textContent = '¿Cuántos envases/bolsas?';
-      if (hint) {
-        hint.textContent = '💡 Ej: 1 bolsa de almendras de 500 g -> Cantidad: 1 y Peso: 500 g.';
-        hint.classList.remove('hidden');
-      }
-    } else {
-      if (qtyLbl) qtyLbl.textContent = 'Cantidad';
-      if (hint) {
-        hint.textContent = '💡 Se guardará en la pestaña Ropa / Uso para calcular costo por uso.';
-        hint.classList.remove('hidden');
-      }
+    if (qtyLbl) {
+      qtyLbl.textContent = kind === 'WEIGHT_ITEM' ? 'Envases' : 'Cantidad';
     }
 
     updateAdvisor();
@@ -1443,7 +2036,7 @@
               : `(${item.quantity} × ${item.netContent}${item.unit})`
             : item.quantity > 1
             ? `(${item.quantity} un)`
-            : '(Ropa/Uso)';
+            : '(Uso)';
         return `
         <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 text-xs">
           <div>
@@ -1727,10 +2320,10 @@
         ? bulkCandidates
             .map(
               (p) =>
-                `<div>• <strong>${p.name}</strong> (~${p.monthlyPurchases}x/mes): conviene formato mayorista para ahorrar viajes.</div>`
+                `<div>• <strong>${p.name}</strong> (~${p.monthlyPurchases}x/mes): conviene formato mayorista.</div>`
             )
             .join('')
-        : '<div>Registra más compras recurrentes para sugerir compras por mayor.</div>';
+        : '<div>Aquí verás sugerencias de ahorro al registrar compras frecuentes.</div>';
     }
 
     const lowStock = recurrents.filter((p) => Number(p.stockCurrent || 0) <= Number(p.stockMin || 0));
@@ -1778,29 +2371,20 @@
               const total = Math.max(1, Number(p.netContent || current || 1));
               const pct = Math.min(100, Math.round((current / total) * 100));
               const barColor = pct <= 25 ? 'bg-rose-500' : pct <= 50 ? 'bg-amber-500' : 'bg-emerald-500';
-              const lastLog =
-                p.consumptionLog && p.consumptionLog[0]
-                  ? `Último descuento: -${p.consumptionLog[0].amount} ${p.unit} (${p.consumptionLog[0].date})`
-                  : '';
 
               return `
-          <div class="border border-slate-200 rounded-xl p-3 bg-white space-y-2">
-            <div class="flex justify-between items-start text-xs gap-2">
+          <div class="border border-slate-200 rounded-xl p-2.5 bg-white space-y-1.5">
+            <div class="flex justify-between items-center text-xs gap-2">
               <div class="min-w-0">
-                <div class="font-extrabold text-slate-900 text-sm truncate">${p.name}</div>
-                <div class="text-xs font-semibold text-slate-600 mt-0.5">
-                  Stock actual: <span class="text-slate-900 font-bold">${current} ${p.unit}</span>
-                  <span class="text-slate-400">(${pct}%)</span>
-                </div>
-                ${lastLog ? `<span class="text-[10px] text-slate-400 block mt-0.5">${lastLog}</span>` : ''}
+                <span class="font-extrabold text-slate-900 truncate">${p.name}</span>
+                <span class="text-xs font-bold text-slate-600 ml-1.5">${current} ${p.unit}</span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <button type="button" data-edit-prod="${p.id}" title="Editar producto" class="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-bold text-[11px]">✎</button>
-                <button type="button" data-del-prod="${p.id}" title="Borrar producto" class="bg-rose-50 text-rose-600 px-2 py-1 rounded-lg font-bold text-[11px]">🗑</button>
+                <button type="button" data-edit-prod="${p.id}" title="Editar" class="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-bold text-[11px]">✎</button>
+                <button type="button" data-del-prod="${p.id}" title="Borrar" class="bg-rose-50 text-rose-600 px-2 py-1 rounded-lg font-bold text-[11px]">🗑</button>
               </div>
             </div>
-
-            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+            <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
               <div class="${barColor} h-full rounded-full transition-all" style="width: ${pct}%"></div>
             </div>
           </div>
@@ -1858,7 +2442,7 @@
     try { ensureQuickPantryBar(); } catch (_) {}
     try { ensureEditModals(); } catch (_) {}
     try { ensurePurchaseExtras(); } catch (_) {}
-    try { ensureGoogleMapsSettingsCard(); } catch (_) {}
+    try { ensureSettingsCards(); } catch (_) {}
     try { ensureInvestCategoryOption(); } catch (_) {}
 
     window.addEventListener('pagehide', persistCameraSessionSnapshot);
@@ -1870,6 +2454,99 @@
         switchTab(activeTab);
         setTxMode(activeTxMode);
         renderAllReceiptGalleries();
+        renderAIChatModal();
+      }
+    });
+
+    // Eventos del Chatbot IA / MCP
+    on('btn-close-ai-assistant', 'click', () => toggleModal('modal-ai-assistant', false));
+    on('btn-ai-chat-send', 'click', processAIChatSubmission);
+    on('ai-chat-input', 'keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        processAIChatSubmission();
+      }
+    });
+
+    const handleAIChatPhotos = async (e) => {
+      const files = e.target.files;
+      if (!files || !files.length) return;
+      showNotice('Cargando boleta...');
+      const added = await readFilesAsList(files);
+      aiPendingReceipts = aiPendingReceipts.concat(added);
+      e.target.value = '';
+      persistCameraSessionSnapshot();
+      renderAIChatModal();
+      await processAIChatSubmission();
+    };
+
+    on('ai-receipt-cam-input', 'click', persistCameraSessionSnapshot);
+    on('ai-receipt-file-input', 'click', persistCameraSessionSnapshot);
+    on('ai-receipt-cam-input', 'change', handleAIChatPhotos);
+    on('ai-receipt-file-input', 'change', handleAIChatPhotos);
+
+    on('ai-chat-pending-photos', 'click', (e) => {
+      const rmBtn = e.target.closest('[data-ai-rm-photo]');
+      if (!rmBtn) return;
+      const idx = Number(rmBtn.getAttribute('data-ai-rm-photo'));
+      if (!Number.isNaN(idx)) {
+        aiPendingReceipts.splice(idx, 1);
+        persistCameraSessionSnapshot();
+        renderAIChatModal();
+      }
+    });
+
+    on('ai-proposed-card', 'input', (e) => {
+      if (!aiProposedAction) return;
+      const idx = Number(e.target.getAttribute('data-ai-idx'));
+      const field = e.target.getAttribute('data-ai-field');
+      if (Number.isNaN(idx) || !field || !aiProposedAction.items[idx]) return;
+      const item = aiProposedAction.items[idx];
+      if (field === 'name') item.name = e.target.value;
+      if (field === 'price') item.price = Number(e.target.value || 0);
+      if (field === 'amount') {
+        const val = Math.max(0.01, Number(e.target.value || 1));
+        if (item.unit === 'un') item.quantity = val;
+        else item.netContent = val;
+      }
+    });
+
+    on('ai-proposed-card', 'change', (e) => {
+      if (!aiProposedAction) return;
+      const idx = Number(e.target.getAttribute('data-ai-idx'));
+      const field = e.target.getAttribute('data-ai-field');
+      if (!Number.isNaN(idx) && field === 'unit' && aiProposedAction.items[idx]) {
+        const item = aiProposedAction.items[idx];
+        const currentAmt = item.unit === 'un' ? item.quantity : item.netContent;
+        item.unit = e.target.value;
+        if (item.unit === 'un') {
+          item.quantity = currentAmt;
+          item.netContent = 1;
+        } else {
+          item.quantity = 1;
+          item.netContent = currentAmt;
+        }
+        renderAIChatModal();
+      }
+    });
+
+    on('ai-proposed-card', 'click', (e) => {
+      if (e.target.closest('#btn-ai-add-row') && aiProposedAction) {
+        aiProposedAction.items.push({ name: '', quantity: 1, netContent: 1, unit: 'un', price: 0 });
+        renderAIChatModal();
+        return;
+      }
+      const delRow = e.target.closest('[data-ai-del-row]');
+      if (delRow && aiProposedAction) {
+        const idx = Number(delRow.getAttribute('data-ai-del-row'));
+        if (!Number.isNaN(idx)) {
+          aiProposedAction.items.splice(idx, 1);
+          renderAIChatModal();
+        }
+        return;
+      }
+      if (e.target.closest('#btn-ai-confirm-action')) {
+        executeAIProposedAction();
       }
     });
 
@@ -2409,7 +3086,7 @@
       if (!prod) return;
       if ($('quick-pantry-unit-label')) $('quick-pantry-unit-label').textContent = prod.unit || 'un';
       if ($('quick-pantry-avail-hint')) {
-        $('quick-pantry-avail-hint').textContent = `Stock actual: ${prod.stockCurrent} ${prod.unit}`;
+        $('quick-pantry-avail-hint').textContent = `Stock: ${prod.stockCurrent} ${prod.unit}`;
       }
       const amtInput = $('quick-pantry-amount');
       if (amtInput) {
@@ -2517,6 +3194,14 @@
       reader.readAsText(file);
     });
 
+    on('btn-save-ai-vision-key', 'click', () => {
+      const val = ($('ai-vision-key-input')?.value || '').trim();
+      if (!val) return showNotice('Ingresa una API Key válida.', true);
+      safeStorageSet(localStorage, AI_KEY_STORAGE, val);
+      if ($('ai-vision-key-status')) $('ai-vision-key-status').textContent = '✅ Lector IA de boletas activo.';
+      showNotice('Clave IA guardada.');
+    });
+
     on('btn-save-gmaps-key', 'click', () => {
       const val = ($('gmaps-key-input')?.value || '').trim();
       if (!val) return showNotice('Ingresa una API Key válida.', true);
@@ -2567,6 +3252,7 @@
     renderAll,
     switchTab,
     setTxMode,
+    openAIChatModal,
     showNotice
   };
 })();
